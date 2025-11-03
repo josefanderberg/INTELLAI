@@ -1,0 +1,132 @@
+/* Modern background gradient for the whole page */
+body {
+    min-height: 100vh;
+    margin: 0;
+    font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+    background: linear-gradient(120deg, #e0e7ff 0%, #f0f9ff 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Center main content */
+main {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* Card style for questions */
+.questions {
+    max-width: 420px;
+    width: 100%;
+    margin: 2rem auto;
+    padding: 2.5rem 2rem;
+    background: #fff;
+    border-radius: 18px;
+    box-shadow: 0 8px 32px rgba(79,140,255,0.10), 0 1.5px 6px rgba(0,0,0,0.04);
+    transition: background 0.3s, box-shadow 0.3s;
+    position: relative;
+    z-index: 2;
+}
+
+/* Headings */
+.questions h2 {
+    font-size: 1.7rem;
+    margin-bottom: 2rem;
+    color: #2d3a4a;
+    text-align: center;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.questions ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.questions li {
+    margin-bottom: 1.2rem;
+    display: flex;
+    justify-content: center;
+}
+
+/* Button styling */
+.questions button {
+    background: linear-gradient(90deg, #4f8cff 0%, #6ed6ff 100%);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    padding: 0.85rem 2.2rem;
+    font-size: 1.13rem;
+    font-weight: 500;
+    cursor: pointer;
+    box-shadow: 0 2px 12px rgba(79,140,255,0.13);
+    transition: background 0.18s, transform 0.18s, box-shadow 0.18s;
+    outline: none;
+    letter-spacing: 0.01em;
+    position: relative;
+}
+
+.questions button:hover, .questions button:focus {
+    background: linear-gradient(90deg, #357ae8 0%, #4f8cff 100%);
+    transform: translateY(-2px) scale(1.045);
+    box-shadow: 0 4px 18px rgba(79,140,255,0.18);
+}
+
+/* Fade animation for question updates */
+.questions ul {
+    transition: opacity 0.4s;
+    opacity: 1;
+}
+
+.questions.updating ul {
+    opacity: 0;
+}
+
+/* Subtle animation for card */
+.questions {
+    animation: fadeInCard 0.7s cubic-bezier(.4,0,.2,1);
+}
+
+@keyframes fadeInCard {
+    from {
+        opacity: 0;
+        transform: translateY(30px) scale(0.98);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+/* Responsive design */
+@media (max-width: 600px) {
+    .questions {
+        max-width: 98vw;
+        padding: 1.2rem 0.5rem;
+    }
+    .questions h2 {
+        font-size: 1.2rem;
+        margin-bottom: 1.2rem;
+    }
+    .questions button {
+        font-size: 1rem;
+        padding: 0.7rem 1.2rem;
+    }
+}
+
+.answered-list {
+    background: #f0f9ff;
+    border-radius: 8px;
+    padding: 0.5rem 1rem;
+    margin-bottom: 1.2rem;
+}
+.answered-item.highlighted {
+    background: #e0e7ff;
+    color: #357ae8;
+    font-weight: bold;
+    border-radius: 6px;
+}
