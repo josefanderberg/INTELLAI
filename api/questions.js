@@ -1,6 +1,5 @@
 // Fil: ./api/questions.js
 
-console.log('questions.js router loaded');
 const express = require('express');
 const router = express.Router();
 require('dotenv').config();

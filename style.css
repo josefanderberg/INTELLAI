@@ -130,3 +130,41 @@ main {
     font-weight: bold;
     border-radius: 6px;
 }
+
+/* Chosen questions container styling */
+#chosen-questions-container ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.7rem;
+    padding: 0;
+    margin: 0;
+}
+
+#chosen-questions-container li {
+    margin: 0;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+}
+
+#chosen-questions-container button.answered-btn {
+    width: 100%;
+    max-width: 320px;
+    margin: 0 auto;
+    background: #eaeaea;
+    color: #333;
+    padding: 0.5rem 1rem;
+    border: none;
+    border-radius: 6px;
+    margin-bottom: 0.5rem;
+    font-size: 1rem;
+    cursor: pointer;
+    display: block;
+    text-align: center;
+}
+
+/* Highlighted/marked questions */
+#chosen-questions-container button.answered-btn.marked {
+    background: #bfc7d5;
+}

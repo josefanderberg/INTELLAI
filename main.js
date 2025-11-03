@@ -119,21 +119,24 @@ function renderChosenQuestions() {
     ul.style.padding = "0";
     ul.style.display = "flex";
     ul.style.flexWrap = "wrap";
+    ul.style.justifyContent = "center";
+    ul.style.gap = "0.7rem";
     answeredQuestions.forEach(q => {
         const li = document.createElement('li');
-        li.style.marginRight = "0.5rem";
+        li.style.display = "flex";
+        li.style.justifyContent = "center";
+        li.style.width = "100%";
         const btn = document.createElement('button');
         btn.type = "button";
         btn.textContent = q;
         btn.className = "answered-btn";
-        btn.style.background = markedQuestions.includes(q) ? "#bfc7d5" : "#eaeaea";
-        btn.style.color = "#333";
-        btn.style.padding = "0.5rem 1rem";
-        btn.style.border = "none";
-        btn.style.borderRadius = "6px";
-        btn.style.marginBottom = "0.5rem";
-        btn.style.fontSize = "1rem";
-        btn.style.cursor = "pointer";
+        if (markedQuestions.includes(q)) {
+            btn.classList.add("marked");
+        }
+        btn.style.maxWidth = "320px";
+        btn.style.margin = "0 auto";
+        btn.style.display = "block";
+        btn.style.textAlign = "center";
         btn.addEventListener('click', () => handleMarkQuestion(q));
         li.appendChild(btn);
         ul.appendChild(li);
@@ -156,6 +159,8 @@ function handleQuestionSelect(questionText) {
     if (!markedQuestions.includes(questionText)) {
         markedQuestions.push(questionText);
     }
+    console.log('Valda frågor:', answeredQuestions);
+    console.log('Markerade frågor:', markedQuestions);
     if (currentIndex + 3 < questions.length) {
         currentIndex += 3;
         renderQuestions();
@@ -187,6 +192,7 @@ function attachFetchMoreListener() {
     const fetchBtn = document.getElementById('fetch-more-btn');
     if (fetchBtn) {
         fetchBtn.onclick = async () => {
+            console.log('Hämta fler frågor klickad, markerade frågor:', markedQuestions);
             isLoading = true;
             renderQuestions();
             await fetchQuestions(markedQuestions.length > 0 ? markedQuestions : []);
@@ -197,13 +203,6 @@ function attachFetchMoreListener() {
     }
 }
 
-function resetChosenQuestions() {
-    answeredQuestions = [];
-    markedQuestions = [];
-    renderQuestions();
-    renderChosenQuestions();
-}
-
 function unmarkAllQuestions() {
     markedQuestions = [];
     renderChosenQuestions();
@@ -211,10 +210,6 @@ function unmarkAllQuestions() {
 
 window.addEventListener('DOMContentLoaded', () => {
     initQuestions();
-    const resetBtn = document.getElementById('reset-questions-btn');
-    if (resetBtn) {
-        resetBtn.onclick = resetChosenQuestions;
-    }
     const unmarkBtn = document.getElementById('unmark-questions-btn');
     if (unmarkBtn) {
         unmarkBtn.onclick = unmarkAllQuestions;
