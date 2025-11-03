@@ -57,6 +57,8 @@ function renderQuestions() {
     const title = q?.title ?? "Fråga";
     const text = q?.text ?? "Ingen frågetext";
     const difficulty = typeof q?.difficulty === "number" ? q.difficulty : 1;
+    const aiAnswer = q?.aiAnswer ?? "Vet inte";
+    const explanation = q?.explanation ?? "Ingen förklaring tillgänglig.";
 
     const questionDiv = document.createElement('div');
     questionDiv.className = "single-question";
@@ -109,6 +111,16 @@ function renderQuestions() {
         btnContainer.appendChild(btn);
     });
     questionDiv.appendChild(btnContainer);
+
+    // AI:s svar och förklaring
+    const aiDiv = document.createElement('div');
+    aiDiv.style.marginTop = "1.2rem";
+    aiDiv.style.background = "#eaf3ff";
+    aiDiv.style.padding = "0.7rem";
+    aiDiv.style.borderRadius = "8px";
+    aiDiv.style.fontSize = "1.02rem";
+    aiDiv.innerHTML = `<strong>AI:s svar:</strong> ${aiAnswer}<br><strong>Förklaring:</strong> ${explanation}`;
+    questionDiv.appendChild(aiDiv);
 
     // Skip-knapp
     const skipBtnContainer = document.createElement('div');
@@ -165,6 +177,17 @@ function renderChosenQuestions() {
         btn.style.textAlign = "center";
         btn.addEventListener('click', () => handleMarkQuestion(qObj.title));
         li.appendChild(btn);
+
+        // Visa AI:s svar och förklaring även här
+        const aiDiv = document.createElement('div');
+        aiDiv.style.marginTop = "0.3rem";
+        aiDiv.style.background = "#eaf3ff";
+        aiDiv.style.padding = "0.4rem";
+        aiDiv.style.borderRadius = "6px";
+        aiDiv.style.fontSize = "0.97rem";
+        aiDiv.innerHTML = `<strong>AI:</strong> ${qObj.aiAnswer ?? "Vet inte"}<br><strong>Förklaring:</strong> ${qObj.explanation ?? "Ingen förklaring tillgänglig."}`;
+        li.appendChild(aiDiv);
+
         ul.appendChild(li);
     });
     chosenContainer.appendChild(ul);

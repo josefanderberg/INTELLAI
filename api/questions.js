@@ -16,15 +16,25 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 30) {
   {
     "title": "Musik och hälsa",
     "text": "Kan musik verkligen påverka vår fysiska hälsa?",
-    "difficulty": 5
+    "difficulty": 5,
+    "aiAnswer": "Ja",
+    "explanation": "Forskning visar att musik kan påverka stressnivåer och välmående."
   },
   {
-    "title": "Global uppvärmning",
-    "text": "Är global uppvärmning främst orsakad av mänsklig aktivitet?",
-    "difficulty": 7
+    "title": "Kulturens syfte",
+    "text": "Är kulturens huvudsyfte att bevara traditioner och det historiska arvet?",
+    "difficulty": 7,
+    "aiAnswer": "Vet inte",
+    "explanation": "Syftet med kultur är omdiskuterat och kan variera mellan samhällen."
   }
 ]
 `;
+    const mustHaveFields = `
+VIKTIGT: Varje fråga MÅSTE ha alla fält: "title", "text", "difficulty", "aiAnswer" och "explanation".
+Om du är osäker på svaret, sätt "aiAnswer" till "Vet inte" och skriv en kort förklaring ändå.
+Fälten får aldrig utelämnas.
+`;
+
     if (previousAnswers && previousAnswers.length > 0) {
         console.log('Generating questions based on previous answers for fusion and deepening.');
         prompt = `
@@ -34,10 +44,7 @@ Markerade frågor: ${previousAnswers.join(', ')}.
 
 Generera exakt ${batchSize} nya, avancerade och djuplodande ja/nej-frågor som utforskar det kombinerade ämnesområdet som skapas genom fusionen.
 
-Varje fråga ska vara ett JSON-objekt med:
-- "title": En kort titel som sammanfattar frågan.
-- "text": Frågetexten, formulerad som en ja/nej-fråga.
-- "difficulty": Svårighetsgrad (heltal 1-10, där 1=lätt, 10=svår).
+${mustHaveFields}
 
 Returnera svaret som en JSON-array med exakt ${batchSize} objekt, och EXAKT enligt detta format:
 ${example}
@@ -49,10 +56,7 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
         prompt = `
 Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen.
 
-Varje fråga ska vara ett JSON-objekt med:
-- "title": En kort titel som sammanfattar frågan.
-- "text": Frågetexten, formulerad som en ja/nej-fråga.
-- "difficulty": Svårighetsgrad (heltal 1-10, där 1=lätt, 10=svår).
+${mustHaveFields}
 
 Returnera svaret som en JSON-array med exakt ${batchSize} objekt, och EXAKT enligt detta format:
 ${example}
@@ -86,22 +90,28 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
             arr = arr.map((text, i) => ({
                 title: `Fråga ${i + 1}`,
                 text,
-                difficulty: 5
+                difficulty: 5,
+                aiAnswer: "Vet inte",
+                explanation: "Ingen förklaring tillgänglig."
             }));
         }
 
-        // Validera att varje fråga har title, text och difficulty
+        // Validera att varje fråga har alla fält
         arr = arr.map((q, i) => ({
             title: typeof q.title === "string" && q.title.length > 0 ? q.title : `Dummy titel ${i + 1}`,
             text: typeof q.text === "string" && q.text.length > 0 ? q.text : `(AI saknar frågetext, dummy ${i + 1})`,
-            difficulty: typeof q.difficulty === "number" && q.difficulty >= 1 && q.difficulty <= 10 ? q.difficulty : 5
+            difficulty: typeof q.difficulty === "number" && q.difficulty >= 1 && q.difficulty <= 10 ? q.difficulty : 5,
+            aiAnswer: ["Ja", "Nej", "Vet inte"].includes(q.aiAnswer) ? q.aiAnswer : "Vet inte",
+            explanation: typeof q.explanation === "string" && q.explanation.length > 0 ? q.explanation : "Ingen förklaring tillgänglig."
         }));
 
         while (arr.length < batchSize) {
             arr.push({
                 title: `Dummy titel ${arr.length + 1}`,
                 text: `(AI kunde inte generera tillräckligt många frågor, dummy ${arr.length + 1})`,
-                difficulty: 5
+                difficulty: 5,
+                aiAnswer: "Vet inte",
+                explanation: "Ingen förklaring tillgänglig."
             });
         }
         console.log("Returning questions to client:", arr.slice(0, batchSize));
@@ -110,7 +120,9 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
         return [{
             title: "Fel",
             text: "Kunde inte hämta nya frågor.",
-            difficulty: 1
+            difficulty: 1,
+            aiAnswer: "Vet inte",
+            explanation: "Ingen förklaring tillgänglig."
         }];
     }
 }
