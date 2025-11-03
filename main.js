@@ -13,6 +13,8 @@ async function fetchQuestions(spinQuestions = []) {
         body: JSON.stringify({ previousAnswers: spinQuestions, batchSize: 30 })
     });
     const data = await res.json();
+    // Debug: logga vad som faktiskt kommer från API:t
+    console.log("API response:", data);
     questions = data.questions || [];
     currentIndex = 0;
     isLoading = false;
@@ -32,7 +34,7 @@ function renderQuestions() {
         return;
     }
 
-    if (questions.length === 0) {
+    if (questions.length === 0 || currentIndex >= questions.length) {
         container.innerHTML = '<div style="text-align:center; color:#357ae8; font-size:1.2rem;">Inga fler frågor.</div>';
         renderChosenQuestions();
         attachFetchMoreListener();
@@ -48,45 +50,67 @@ function renderQuestions() {
     counterDiv.innerHTML = `Frågor kvar: <span style="font-weight:bold">${questionsLeft}</span>`;
     container.appendChild(counterDiv);
 
-    if (currentIndex >= questions.length) {
-        const fetchBtn = document.createElement('button');
-        fetchBtn.textContent = "Hämta fler frågor baserat på dina val";
-        fetchBtn.className = "fetch-more-btn";
-        fetchBtn.style.marginTop = "2rem";
-        fetchBtn.style.display = "block";
-        fetchBtn.style.width = "100%";
-        fetchBtn.style.background = "#4f8cff";
-        fetchBtn.style.color = "#fff";
-        fetchBtn.style.padding = "0.9rem 0";
-        fetchBtn.style.fontSize = "1.15rem";
-        fetchBtn.style.border = "none";
-        fetchBtn.style.borderRadius = "10px";
-        fetchBtn.style.cursor = "pointer";
-        fetchBtn.id = "fetch-more-btn";
-        container.appendChild(fetchBtn);
-        renderChosenQuestions();
-        attachFetchMoreListener();
-        return;
-    }
+    // Visa EN fråga åt gången
+    const q = questions[currentIndex];
 
-    // Visa 3 frågor åt gången
-    const current = questions.slice(currentIndex, currentIndex + 3);
+    // Fallback om q saknar egenskaper
+    const title = q?.title ?? "Fråga";
+    const text = q?.text ?? "Ingen frågetext";
+    const difficulty = typeof q?.difficulty === "number" ? q.difficulty : 1;
 
-    container.innerHTML += `<h2>Fråga</h2><ul></ul>`;
-    const ul = container.querySelector('ul');
-    current.forEach(q => {
-        const li = document.createElement('li');
+    const questionDiv = document.createElement('div');
+    questionDiv.className = "single-question";
+    questionDiv.style.margin = "0 auto";
+    questionDiv.style.maxWidth = "500px";
+    questionDiv.style.padding = "1.2rem";
+    questionDiv.style.borderRadius = "10px";
+    questionDiv.style.background = "#f7faff";
+    questionDiv.style.boxShadow = "0 2px 8px rgba(80,120,255,0.07)";
+
+    // Titel
+    const titleEl = document.createElement('h3');
+    titleEl.textContent = title;
+    titleEl.style.color = "#2d3a4a";
+    titleEl.style.marginBottom = "0.7rem";
+    questionDiv.appendChild(titleEl);
+
+    // Svårighetsgrad
+    const diffEl = document.createElement('div');
+    diffEl.textContent = `Svårighetsgrad: ${difficulty}/10`;
+    diffEl.style.color = "#4f8cff";
+    diffEl.style.marginBottom = "0.7rem";
+    questionDiv.appendChild(diffEl);
+
+    // Frågetext
+    const textEl = document.createElement('div');
+    textEl.textContent = text;
+    textEl.style.fontSize = "1.15rem";
+    textEl.style.marginBottom = "1.2rem";
+    questionDiv.appendChild(textEl);
+
+    // Svarsknappar
+    const btnContainer = document.createElement('div');
+    btnContainer.style.display = "flex";
+    btnContainer.style.justifyContent = "center";
+    btnContainer.style.gap = "1.2rem";
+    ["Ja", "Nej", "Vet inte"].forEach(answer => {
         const btn = document.createElement('button');
         btn.type = "button";
-        btn.textContent = q;
-        btn.setAttribute('data-question', q);
-        btn.className = "question-btn";
-        btn.addEventListener('click', () => handleQuestionSelect(q));
-        li.appendChild(btn);
-        ul.appendChild(li);
+        btn.textContent = answer;
+        btn.className = "answer-btn";
+        btn.style.background = "#4f8cff";
+        btn.style.color = "#fff";
+        btn.style.padding = "0.7rem 2rem";
+        btn.style.fontSize = "1.05rem";
+        btn.style.border = "none";
+        btn.style.borderRadius = "8px";
+        btn.style.cursor = "pointer";
+        btn.onclick = () => handleQuestionSelect(q, answer);
+        btnContainer.appendChild(btn);
     });
+    questionDiv.appendChild(btnContainer);
 
-    // Skip-knapp centrerad under frågorna
+    // Skip-knapp
     const skipBtnContainer = document.createElement('div');
     skipBtnContainer.style.display = "flex";
     skipBtnContainer.style.justifyContent = "center";
@@ -103,7 +127,9 @@ function renderQuestions() {
     skipBtn.style.cursor = "pointer";
     skipBtn.addEventListener('click', handleSkipClick);
     skipBtnContainer.appendChild(skipBtn);
-    container.appendChild(skipBtnContainer);
+    questionDiv.appendChild(skipBtnContainer);
+
+    container.appendChild(questionDiv);
 
     renderChosenQuestions();
     attachFetchMoreListener();
@@ -121,63 +147,53 @@ function renderChosenQuestions() {
     ul.style.flexWrap = "wrap";
     ul.style.justifyContent = "center";
     ul.style.gap = "0.7rem";
-    answeredQuestions.forEach(q => {
+    answeredQuestions.forEach(qObj => {
         const li = document.createElement('li');
         li.style.display = "flex";
         li.style.justifyContent = "center";
         li.style.width = "100%";
         const btn = document.createElement('button');
         btn.type = "button";
-        btn.textContent = q;
+        btn.textContent = `${qObj.title} (${qObj.answer})`;
         btn.className = "answered-btn";
-        if (markedQuestions.includes(q)) {
+        if (markedQuestions.includes(qObj.title)) {
             btn.classList.add("marked");
         }
         btn.style.maxWidth = "320px";
         btn.style.margin = "0 auto";
         btn.style.display = "block";
         btn.style.textAlign = "center";
-        btn.addEventListener('click', () => handleMarkQuestion(q));
+        btn.addEventListener('click', () => handleMarkQuestion(qObj.title));
         li.appendChild(btn);
         ul.appendChild(li);
     });
     chosenContainer.appendChild(ul);
 }
 
-function handleMarkQuestion(q) {
-    if (markedQuestions.includes(q)) {
-        markedQuestions = markedQuestions.filter(x => x !== q);
+function handleMarkQuestion(title) {
+    if (markedQuestions.includes(title)) {
+        markedQuestions = markedQuestions.filter(x => x !== title);
     } else {
-        markedQuestions.push(q);
+        markedQuestions.push(title);
     }
     renderChosenQuestions();
 }
 
-function handleQuestionSelect(questionText) {
-    answeredQuestions.unshift(questionText);
+function handleQuestionSelect(questionObj, answer) {
+    answeredQuestions.unshift({ ...questionObj, answer });
     // Markera direkt
-    if (!markedQuestions.includes(questionText)) {
-        markedQuestions.push(questionText);
+    if (!markedQuestions.includes(questionObj.title)) {
+        markedQuestions.push(questionObj.title);
     }
     console.log('Valda frågor:', answeredQuestions);
     console.log('Markerade frågor:', markedQuestions);
-    if (currentIndex + 3 < questions.length) {
-        currentIndex += 3;
-        renderQuestions();
-    } else {
-        currentIndex = questions.length;
-        renderQuestions();
-    }
+    currentIndex += 1;
+    renderQuestions();
 }
 
 function handleSkipClick() {
-    if (currentIndex + 3 < questions.length) {
-        currentIndex += 3;
-        renderQuestions();
-    } else {
-        currentIndex = questions.length;
-        renderQuestions();
-    }
+    currentIndex += 1;
+    renderQuestions();
 }
 
 async function initQuestions() {

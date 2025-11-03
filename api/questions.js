@@ -21,20 +21,52 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 30) {
 
         Generera **exakt ${batchSize} nya, avancerade och djuplodande ja/nej-frågor** som utforskar det kombinerade ämnesområdet som skapas genom fusionen. 
         
+        Varje fråga ska ha:
+        - En **titel** som sammanfattar frågan.
+        - En **frågetext** (ja/nej-formulering).
+        - En **svårighetsgrad** (heltal 1-10, där 1=lätt, 10=svår).
+
         Frågorna måste:
-        1. **Representera en fusion** av de markerade ämnesområdena.
-        2. **Gå djupare** än de ursprungliga frågorna (vara mer avancerade/utmanande).
-        3. Vara **relevanta** och hålla sig till det fuserade ämnesområdet.
-        4. Vara formulerade som **ja/nej-frågor**.
-        
-        Returnera exakt ${batchSize} frågor, varken fler eller färre.
-        Returnera svaret som en JSON-array med exakt ${batchSize} strängar, t.ex. ["Fråga 1?", "Fråga 2?", ...]. **Endast JSON-array, ingen text utanför.**
+        1. Representera en fusion av de markerade ämnesområdena.
+        2. Gå djupare än de ursprungliga frågorna.
+        3. Vara relevanta och hålla sig till det fuserade ämnesområdet.
+        4. Vara formulerade som ja/nej-frågor.
+        5. Ha varierande svårighetsgrader.
+
+        Returnera svaret som en JSON-array med exakt ${batchSize} objekt:
+        [
+            {
+                "title": "Kort titel",
+                "text": "Frågetext?",
+                "difficulty": 1-10
+            },
+            ...
+        ]
+        Endast JSON-array, ingen text utanför.
         `;
     } else {
         // ... (befintlig kod för initiala frågor)
         console.log('Generating initial questions without previous answers.');
         prompt = `
-        Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen. Returnera exakt ${batchSize} frågor, varken fler eller färre. Returnera svaret som en JSON-array med exakt ${batchSize} strängar, t.ex. ["Fråga 1?", "Fråga 2?", ...]. Endast JSON-array, ingen text utanför.
+        Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen.
+
+        Varje fråga ska ha:
+        - En **titel** som sammanfattar frågan.
+        - En **frågetext** (ja/nej-formulering).
+        - En **svårighetsgrad** (heltal 1-10, där 1=lätt, 10=svår).
+
+        Frågorna ska ha varierande svårighetsgrader och täcka olika ämnesområden.
+
+        Returnera svaret som en JSON-array med exakt ${batchSize} objekt:
+        [
+            {
+                "title": "Kort titel",
+                "text": "Frågetext?",
+                "difficulty": 1-10
+            },
+            ...
+        ]
+        Endast JSON-array, ingen text utanför.
         `;
     }
     // ... (resterande kod i funktionen)
@@ -48,7 +80,13 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 30) {
                 responseSchema: {
                     type: "array",
                     items: {
-                        type: "string"
+                        type: "object",
+                        properties: {
+                            title: { type: "string" },
+                            text: { type: "string" },
+                            difficulty: { type: "integer", minimum: 1, maximum: 10 }
+                        },
+                        required: ["title", "text", "difficulty"]
                     }
                 }
             }
@@ -60,11 +98,21 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 30) {
             data = JSON.parse(data);
         }
         while (data.length < batchSize) {
-            data.push(`(AI kunde inte generera tillräckligt många frågor, dummy ${data.length + 1})`);
+            data.push({
+                title: `Dummy titel ${data.length + 1}`,
+                text: `(AI kunde inte generera tillräckligt många frågor, dummy ${data.length + 1})`,
+                difficulty: 1
+            });
         }
+        // Debug: logga vad som returneras till klienten
+        console.log("Returning questions to client:", data.slice(0, batchSize));
         return data.slice(0, batchSize);
     } catch (error) {
-        return ['Kunde inte hämta nya frågor.', 'Försök igen?'];
+        return [{
+            title: "Fel",
+            text: "Kunde inte hämta nya frågor.",
+            difficulty: 1
+        }];
     }
 }
 router.post('/questions', async (req, res) => {
