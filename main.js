@@ -1,22 +1,34 @@
+// Fil: ./main.js
+
 let questions = [];
 let currentIndex = 0;
 let answeredQuestions = [];
 let markedQuestions = [];
 let isLoading = false;
 let showAISolution = false;
-let userConfidence = null;
+// userConfidence ska lagra VÄRDET för den fråga som visas just nu, om det är inställt.
+let userConfidence = null; 
 let totalScore = 0;
 let showMore = false;
 
 // --- API HÄMTNING ---
 
-async function fetchQuestions(spinQuestions = []) {
+async function fetchQuestions(spinQuestions = [], optionalTopic = null) {
     isLoading = true;
     renderQuestions();
+    
+    // Förbered listan av ämnen som ska skickas
+    let promptList = spinQuestions;
+    if (optionalTopic && optionalTopic.trim().length > 0) {
+        // Lägg till det fria ämnet i listan av ämnen/titlar som skickas till AI:n
+        promptList.unshift(`Ämne: ${optionalTopic.trim()}`);
+    }
+    
     const res = await fetch('http://localhost:3000/api/questions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ previousAnswers: spinQuestions, batchSize: 10 })
+        // Använd den kombinerade listan (markerade frågor + ämne)
+        body: JSON.stringify({ previousAnswers: promptList, batchSize: 10 })
     });
     const data = await res.json();
     console.log("API response:", data);
@@ -28,10 +40,13 @@ async function fetchQuestions(spinQuestions = []) {
 // --- RENDERING AV AKTUELL FRÅGA ---
 
 function renderQuestions() {
+    // ... (Koden för counterDiv och frågor kvar är oförändrad) ...
+
     const container = document.getElementById('questions-container');
     container.innerHTML = '';
 
     if (isLoading) {
+        // ... (Koden för loader är oförändrad) ...
         container.innerHTML = `
             <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:180px;">
                 <div class="loader" style="margin-bottom:1.2rem;"></div>
@@ -68,7 +83,9 @@ function renderQuestions() {
     `;
     container.appendChild(counterDiv);
 
+
     const q = questions[currentIndex];
+    // ... (resten av variabeldeklarationen är oförändrad) ...
     const title = q?.title ?? "Fråga";
     const text = q?.text ?? "Ingen frågetext";
     const difficulty = typeof q?.difficulty === "number" ? q.difficulty : 1;
@@ -86,6 +103,8 @@ function renderQuestions() {
     questionDiv.style.borderRadius = "10px";
     questionDiv.style.background = "#f7faff";
     questionDiv.style.boxShadow = "0 2px 8px rgba(80,120,255,0.07)";
+
+    // ... (headerDiv, titleEl, markBtn logik oförändrad) ...
 
     // Titel och Markera
     const headerDiv = document.createElement('div');
@@ -116,11 +135,14 @@ function renderQuestions() {
     if (isMarked) {
          markBtn.style.border = '1px solid #4f8cff';
     }
+    // Vid klick på markera, SKA vi INTE ändra userConfidence.
     markBtn.onclick = () => handleMarkQuestion(title);
 
     headerDiv.appendChild(titleEl);
     headerDiv.appendChild(markBtn);
     questionDiv.appendChild(headerDiv);
+
+    // ... (Svårighetsgrad och Frågetext oförändrad) ...
 
     // Svårighetsgrad
     const diffEl = document.createElement('div');
@@ -146,9 +168,12 @@ function renderQuestions() {
     textEl.style.marginBottom = "1.2rem";
     questionDiv.appendChild(textEl);
 
+
     // Svarsskala eller AI-svar + Next
     if (!showAISolution) {
-        // ... (Slider logik oförändrad) ...
+        // Hämta sparad konfidens (eller default 50) för reglaget
+        const initialValue = userConfidence !== null ? userConfidence : 50; 
+        
         const scaleDiv = document.createElement('div');
         scaleDiv.style.display = "flex";
         scaleDiv.style.flexDirection = "column";
@@ -159,10 +184,11 @@ function renderQuestions() {
         input.type = "range";
         input.min = "0";
         input.max = "100";
-        input.value = "50";
+        input.value = initialValue; // Sätter sliderns värde till det sparade
         input.style.width = "80%";
         input.oninput = () => {
             valueSpan.textContent = input.value + "%";
+            userConfidence = parseInt(input.value, 10); // NYTT: Uppdatera userConfidence direkt
         };
         scaleDiv.appendChild(input);
 
@@ -175,7 +201,7 @@ function renderQuestions() {
         scaleDiv.appendChild(labelRow);
 
         const valueSpan = document.createElement('span');
-        valueSpan.textContent = "50%";
+        valueSpan.textContent = initialValue + "%"; // Sätter texten till det sparade
         valueSpan.style.marginTop = "0.5rem";
         valueSpan.style.fontWeight = "bold";
         valueSpan.style.color = "#2d3a4a";
@@ -192,12 +218,16 @@ function renderQuestions() {
         answerBtn.style.borderRadius = "8px";
         answerBtn.style.cursor = "pointer";
         answerBtn.style.marginTop = "1.2rem";
-        answerBtn.onclick = () => handleQuestionSelect(q, parseInt(input.value, 10));
+        // Använder det aktuella värdet i slidern (eller det sparade) vid klick
+        answerBtn.onclick = () => handleQuestionSelect(q, parseInt(input.value, 10)); 
         scaleDiv.appendChild(answerBtn);
 
         questionDiv.appendChild(scaleDiv);
     } else {
-        // Visa AI:s svar och Next-knapp + poäng
+        // ... (Logik för AI-svar och Next-knapp oförändrad) ...
+        // Detta block körs ENDAST efter att användaren har svarat, 
+        // så userConfidence är satt till det värde som användes vid Svara-klicket.
+
         const aiDiv = document.createElement('div');
         aiDiv.style.marginTop = "1.2rem";
         aiDiv.style.background = "#eaf3ff";
@@ -290,8 +320,7 @@ function renderQuestions() {
     attachFetchMoreListener();
 }
 
-// --- RENDERING AV VALDA FRÅGOR (oförändrad) ---
-
+// ... (renderChosenQuestions, handleMarkQuestion oförändrad) ...
 function renderChosenQuestions() {
     const chosenContainer = document.getElementById('chosen-questions-container');
     chosenContainer.innerHTML = '';
@@ -364,20 +393,21 @@ function renderChosenQuestions() {
     chosenContainer.appendChild(ul);
 }
 
-// --- MARKERING & HANTERING (oförändrad) ---
-
 function handleMarkQuestion(title) {
     if (markedQuestions.includes(title)) {
         markedQuestions = markedQuestions.filter(x => x !== title);
     } else {
         markedQuestions.push(title);
     }
+    // userConfidence ska INTE nollställas här
     renderQuestions();
     renderChosenQuestions();
 }
 
 function handleQuestionSelect(questionObj, confidence) {
-    userConfidence = confidence;
+    // Sätt userConfidence till det värde som precis valdes
+    userConfidence = confidence; 
+    
     const aiConfidence = typeof questionObj.aiConfidence === "number" ? questionObj.aiConfidence : 50;
     const diff = Math.abs(aiConfidence - confidence);
     if (diff <= 10) {
@@ -395,7 +425,7 @@ function handleQuestionSelect(questionObj, confidence) {
 
 function handleNextClick() {
     showAISolution = false;
-    userConfidence = null;
+    userConfidence = null; // Nollställs endast när vi går till nästa fråga.
     showMore = false;
     currentIndex += 1;
     renderQuestions();
@@ -405,7 +435,9 @@ async function initQuestions() {
     answeredQuestions = [];
     markedQuestions = [];
     showAISolution = false;
-    await fetchQuestions([]);
+    // Använd topic-input direkt vid initiering
+    const topic = document.getElementById('topic-input')?.value || '';
+    await fetchQuestions([], topic); 
     renderQuestions();
     renderChosenQuestions();
 }
@@ -414,10 +446,12 @@ function attachFetchMoreListener() {
     const fetchBtn = document.getElementById('fetch-more-btn');
     if (fetchBtn) {
         fetchBtn.onclick = async () => {
-            console.log('Hämta fler frågor klickad, markerade frågor:', markedQuestions);
+            const topic = document.getElementById('topic-input')?.value || ''; // Hämta texten
+            console.log('Hämta fler frågor klickad, markerade frågor:', markedQuestions, 'Ämne:', topic);
             isLoading = true;
             renderQuestions();
-            await fetchQuestions(markedQuestions.length > 0 ? markedQuestions : []);
+            // Skicka med både markerade frågor OCH den fria texten
+            await fetchQuestions(markedQuestions.length > 0 ? markedQuestions : [], topic);
             isLoading = false;
             renderQuestions();
             renderChosenQuestions();

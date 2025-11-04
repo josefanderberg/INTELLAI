@@ -7,7 +7,10 @@ const { GoogleGenAI } = require('@google/genai');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const ai = new GoogleGenAI(GEMINI_API_KEY);
-const model = "gemini-2.5-flash";
+const model = "gemini-2.5-flash-live";
+//gemini-2.5-flash-live
+
+//gemini-2.5-flash
 
 async function generateNewQuestions(previousAnswers = [], batchSize = 10) {
     let prompt;
@@ -36,19 +39,19 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 10) {
   }
 ]
 `;
-    // UPPDATERADE KRAV MED NYA FÄLT OCH TYDLIGGÖRANDE AV KONFIDENS SKALA
+    // UPPDATERADE KRAV MED TYDLIGGÖRANDE AV KONFIDENS SKALA
     const mustHaveFields = `
-VIKTIGT: Varje fråga MÅSTE ha alla fält: "title", "text", "difficulty", "aiAnswer", "aiConfidence", "explanation", "counterArgument" och "ultimateSummary".
-"aiAnswer" ska ALLTID vara "Ja" eller "Nej" (aldrig "Vet inte").
-"aiConfidence" är ett heltal mellan 0 och 100 som visar AI:ns konfidens/sannolikhet för att svaret är "Ja".
-- 0% innebär 100% säker på "Nej".
-- 100% innebär 100% säker på "Ja".
-- 50% är neutralt/osäkert. Undvik 50% som ett svar.
-"explanation" ska vara max en mening.
-"counterArgument" ska vara en kort, stark invändning eller alternativ synpunkt till frågan/aiAnswer (max två meningar).
-"ultimateSummary" ska vara en kort slutgiltig sammanfattning av ämnet (max två meningar).
-Fälten får aldrig utelämnas.
-`;
+    VIKTIGT: Varje fråga MÅSTE ha alla fält: "title", "text", "difficulty", "aiAnswer", "aiConfidence", "explanation", "counterArgument" och "ultimateSummary".
+    "aiAnswer" ska ALLTID vara "Ja" eller "Nej" (aldrig "Vet inte").
+    "aiConfidence" är ett heltal mellan 0 och 100 som visar AI:ns konfidens/sannolikhet för att svaret är "Ja".
+    - 0% innebär 100% säker på "Nej".
+    - 100% innebär 100% säker på "Ja".
+    - 50% är neutralt/osäkert. Undvik 50% som ett svar.
+    "explanation" ska vara max en mening och MÅSTE LOGISKT STÖDJA DITT BINÄRA SVAR ("aiAnswer").
+    "counterArgument" ska vara en kort, stark invändning eller alternativ synpunkt till frågan/aiAnswer (max två meningar).
+    "ultimateSummary" ska vara en kort slutgiltig sammanfattning av ämnet (max två meningar).
+    Fälten får aldrig utelämnas.
+    `;
 
     if (previousAnswers && previousAnswers.length > 0) {
         console.log('Generating questions based on previous answers for fusion and deepening.');
@@ -58,6 +61,7 @@ Du är en frågegenerator. Din uppgift är att analysera de underliggande ämnes
 Markerade frågor: ${previousAnswers.join(', ')}.
 
 Generera exakt ${batchSize} nya, avancerade och djuplodande ja/nej-frågor som utforskar det kombinerade ämnesområdet som skapas genom fusionen.
+VIKTIGT OM SVÅRIGHETSGRAD: Se till att du genererar frågor med olika "difficulty" från 1 (lättast) till 10 (svårast). Detta är kritiskt för sorteringen.
 
 ${mustHaveFields}
 
@@ -70,6 +74,7 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
         console.log('Generating initial questions without previous answers.');
         prompt = `
 Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen.
+VIKTIGT OM SVÅRIGHETSGRAD: Se till att du genererar frågor med olika "difficulty" från 1 (lättast) till 10 (svårast). Detta är kritiskt för sorteringen.
 
 ${mustHaveFields}
 
@@ -91,32 +96,55 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
         // Logga AI-svaret
         console.log("Raw AI response:", data);
 
-        // Försök parsa till array
         let arr;
         try {
             arr = JSON.parse(data);
         } catch (e) {
-            // Om AI returnerar { questions: [...] }
             try {
                 arr = JSON.parse(data).questions;
             } catch (e2) {
-                // Sista utvägen: returnera tom array för fallback
                 arr = [];
             }
         }
 
-        // Se till att arr är en array
         if (!Array.isArray(arr)) {
             arr = [];
         }
 
-        // --- NY KORRIGERAD KONFIDENSLOGIK: aiAnswer bestäms av aiConfidence ---
+        // Fyll på med dummy-objekt om AI inte levererade tillräckligt
+        while (arr.length < batchSize) {
+            const isJa = arr.length % 2 === 0;
+            // Ger dummy-frågor en sekventiell svårighetsgrad för sortering
+            arr.push({
+                title: `Dummy titel ${arr.length + 1}`,
+                text: `(AI saknar frågetext, dummy ${arr.length + 1})`,
+                difficulty: arr.length + 1, 
+                aiAnswer: isJa ? "Ja" : "Nej",
+                aiConfidence: isJa ? 75 : 25, 
+                explanation: "Ingen förklaring tillgänglig.",
+                counterArgument: "Motargument saknas.",
+                ultimateSummary: "Sammanfattning saknas."
+            });
+        }
+        
+        // Trimma till 10 frågor ifall AI gav mer
+        arr = arr.slice(0, batchSize);
+
+
+        // 1. SORTERA: Sortera baserat på AI:ns rapporterade svårighetsgrad.
+        arr.sort((a, b) => {
+            const diffA = typeof a.difficulty === 'number' ? a.difficulty : 5;
+            const diffB = typeof b.difficulty === 'number' ? b.difficulty : 5;
+            return diffA - diffB;
+        });
+
+
+        // 2. Tvinga sekventiell svårighetsgrad (1 till 10) och validera konfidens.
         arr = arr.map((q, i) => {
             let confidence;
-            // Hämta initialt konfidensvärde (runda till heltal)
             let initialConfidence = typeof q.aiConfidence === "number" && q.aiConfidence >= 0 && q.aiConfidence <= 100 
                                     ? Math.round(q.aiConfidence) 
-                                    : 50; // Default till 50 om saknas
+                                    : 50; 
 
             // Hantera 50% gränsfallet: Slumpa Ja (51) eller Nej (49)
             if (initialConfidence === 50) {
@@ -125,46 +153,31 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
                 confidence = initialConfidence;
             }
 
-            // Bestäm det binära svaret baserat på den korrigerade konfidensen
             const answer = confidence >= 51 ? "Ja" : "Nej";
 
-            // För att vara extra säker, se till att confidence inte är 50 efter denna logik
             if (confidence === 50) {
                  confidence = answer === "Ja" ? 51 : 49;
             }
             
-            // Returnera validerat/kompletterat objekt
+            // NYTT: Tvinga svårighetsgraden att vara index + 1
+            const enforcedDifficulty = i + 1;
+
             return {
                 title: typeof q.title === "string" && q.title.length > 0 ? q.title : `Dummy titel ${i + 1}`,
                 text: typeof q.text === "string" && q.text.length > 0 ? q.text : `(AI saknar frågetext, dummy ${i + 1})`,
-                difficulty: typeof q.difficulty === "number" && q.difficulty >= 1 && q.difficulty <= 10 ? q.difficulty : 5,
-                aiAnswer: answer, // NYTT: Bestäms här!
-                aiConfidence: confidence, // NYTT: Det råa konfidensvärdet
+                difficulty: enforcedDifficulty, // ENFORCED: 1, 2, 3... 10
+                aiAnswer: answer,
+                aiConfidence: confidence,
                 explanation: typeof q.explanation === "string" && q.explanation.length > 0 ? q.explanation : "Ingen förklaring tillgänglig.",
                 counterArgument: typeof q.counterArgument === "string" && q.counterArgument.length > 0 ? q.counterArgument : "Motargument saknas.",
                 ultimateSummary: typeof q.ultimateSummary === "string" && q.ultimateSummary.length > 0 ? q.ultimateSummary : "Sammanfattning saknas."
             };
         });
 
-        // Fyll på med dummy-objekt om AI inte levererade tillräckligt
-        while (arr.length < batchSize) {
-            const isJa = arr.length % 2 === 0;
-            arr.push({
-                title: `Dummy titel ${arr.length + 1}`,
-                text: `(AI kunde inte generera tillräckligt många frågor, dummy ${arr.length + 1})`,
-                difficulty: 5,
-                aiAnswer: isJa ? "Ja" : "Nej",
-                aiConfidence: isJa ? 75 : 25, // Ungefärlig variation för dummies
-                explanation: "Ingen förklaring tillgänglig.",
-                counterArgument: "Motargument saknas.",
-                ultimateSummary: "Sammanfattning saknas."
-            });
-        }
         console.log("Returning questions to client:", arr.slice(0, batchSize));
         return arr.slice(0, batchSize);
     } catch (error) {
         console.error("Error generating questions from AI:", error);
-        // Generellt felhantering
         return [{
             title: "Fel",
             text: "Kunde inte hämta nya frågor (API-fel).",
