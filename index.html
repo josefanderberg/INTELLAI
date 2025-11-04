@@ -12,41 +12,79 @@
 <body>
 <main>
     <article>
-        <div style="margin-bottom: 2rem;">
-            <input type="text" id="topic-input" placeholder="Skriv in ett ämne/tema för nästa batch frågor..." 
-                   style="width: 100%; padding: 10px; border: 1px solid #cfd8e3; border-radius: 8px; font-size: 1rem; box-shadow: 0 1px 4px rgba(0,0,0,0.05);">
-        </div>
-        <p style="text-align:center; font-size:1.1rem; color:#2d3a4a; margin-bottom:0.5rem;">
+        
+        <header style="text-align:center; padding: 20px; background: linear-gradient(135deg, #f7faff, #eaf3ff); border-radius: 15px; margin-bottom: 2.5rem; box-shadow: 0 4px 15px rgba(80,120,255,0.1);">
+            <h1 style="color:#2d3a4a; font-size:1.8rem; margin:0 0 0.5rem 0; font-weight:bold;">
+                AI-Frågeutmaningen
+            </h1>
+            <p style="color:#4f8cff; font-size:1.15rem; margin: 0 0 1rem 0; font-weight:500;">
+                Ett nytt sätt att dynamiskt sätta sig in i vilka frågor som utbildar dig på bästa sätt.
+            </p>
+            <p style="color:#555; font-size:1rem; margin:0;">
+                Testa din säkerhet mot AI:s slutsatser!
+            </p>
+        </header>
+        
+        <h2 style="text-align:center; font-size:1.4rem; color:#2d3a4a; margin-bottom:1.5rem; font-weight:bold;">
             Rösta på dessa frågorna
-        </p>
-        <p style="text-align:center; font-size:0.97rem; color:#4f8cff; margin-bottom:1.5rem;">
-            Vi använder AI att hjälpa oss att skapa bättre frågor
-        </p>
+        </h2>
+        
         <section class="background-questions">
             <section class="questions" id="questions-container">
                 </section>
         </section>
-        <div style="width:100%; display:flex; justify-content:center; margin-bottom:2.5rem; align-items: center;">
-            <button id="fetch-more-btn"
-                style="margin:2rem 0 0 0; display:block; background:#4f8cff; color:#fff; padding:0.9rem 2.5rem; font-size:1.15rem; border:none; border-radius:10px; cursor:pointer;">
-                Hämta fler frågor baserat på dina val
-            </button>
-        </div>
-        <section class="choosen-questions">
-            <div style="display:flex; justify-content:center; align-items:center; margin-bottom:1rem;">
-                <h2 style="text-align:center; font-size:1.2rem; color:#2d3a4a; margin:0;">
-                    Dina valda frågor
-                </h2>
+
+        <div class="fetch-section" style="margin-top:2.5rem; padding: 1.5rem 1rem; border: 1px solid #eaf3ff; border-radius: 12px; background: #f7faff;">
+            <h2 style="text-align:center; font-size:1.2rem; color:#2d3a4a; margin-top:0;">
+                Hämta nästa batch frågor
+            </h2>
+
+            <div style="margin-bottom: 1.5rem;">
+                <label for="topic-input" style="font-size: 0.95rem; color: #555; display: block; margin-bottom: 5px;">
+                    Skriv in ett valfritt ämne/tema (valfritt):
+                </label>
+                <input type="text" id="topic-input" placeholder="T.ex. Etiska dilemman i AI" 
+                    style="width: 100%; padding: 10px; border: 1px solid #cfd8e3; border-radius: 8px; font-size: 1rem; box-shadow: 0 1px 4px rgba(0,0,0,0.05);">
             </div>
-            <div style="display:flex; gap:0.7rem; justify-content:center; margin-bottom:1rem;">
+
+            <div id="marked-titles-display" style="min-height: 40px; margin-bottom: 1.5rem;">
+                <label style="font-size: 0.95rem; color: #555; display: block; margin-bottom: 5px;">
+                    Markerade titlar att basera nya frågor på:
+                </label>
+                <div id="marked-titles-list" style="padding: 10px; border: 1px dashed #cfd8e3; border-radius: 8px; background: #fff; min-height: 20px; font-size: 0.9rem; color: #777;">
+                    Inga frågor markerade.
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; gap: 1rem;">
                 <button id="unmark-questions-btn"
-                    style="background:#eaeaea; color:#357ae8; border:none; border-radius:8px; padding:0.5rem 1.2rem; font-size:1rem; cursor:pointer;">
-                    Avmarkera alla frågor
+                    style="background:#eaeaea; color:#357ae8; border:none; border-radius:8px; padding:0.5rem 1.2rem; font-size:1rem; cursor:pointer; flex-grow: 1;">
+                    Avmarkera alla
+                </button>
+                <button id="fetch-more-btn"
+                    style="background:#4f8cff; color:#fff; padding:0.9rem 2.5rem; font-size:1.15rem; border:none; border-radius:10px; cursor:pointer; flex-grow: 2;">
+                    Hämta fler frågor
                 </button>
             </div>
+        </div>
+
+        <hr style="border: 0; border-top: 1px dashed #cfd8e3; margin: 3rem 0;">
+
+        <section class="choosen-questions">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; max-width: 700px; margin-left: auto; margin-right: auto;">
+                <h2 style="font-size:1.2rem; color:#2d3a4a; margin:0;">
+                    Tidigare frågor
+                </h2>
+                <button id="clear-all-answers-btn" 
+                    style="background:#ffdddd; color:#d9534f; border:1px solid #d9534f; border-radius:8px; padding:0.4rem 1rem; font-size:0.9rem; cursor:pointer; font-weight:500; transition: background 0.2s;">
+                    Rensa alla
+                </button>
+            </div>
+            
             <section class="questions" id="chosen-questions-container">
                 </section>
         </section>
+
     </article>
 </main>
 <script type="module" src="./main.js"></script> 

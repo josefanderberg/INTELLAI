@@ -7,7 +7,7 @@ const { GoogleGenAI } = require('@google/genai');
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const ai = new GoogleGenAI(GEMINI_API_KEY);
-const model = "gemini-2.5-flash-live";
+const model = "gemini-2.5-flash";
 //gemini-2.5-flash-live
 
 //gemini-2.5-flash
