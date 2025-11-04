@@ -1,4 +1,4 @@
-// Fil: ./api/questions.js
+// Fil: ./api/questions.js (UPPDATERAD MED instruktioner för KORTARE & JORDNÄRA FRÅGOR)
 
 const express = require('express');
 const router = express.Router();
@@ -8,13 +8,10 @@ const { GoogleGenAI } = require('@google/genai');
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const ai = new GoogleGenAI(GEMINI_API_KEY);
 const model = "gemini-2.5-flash";
-//gemini-2.5-flash-live
-
-//gemini-2.5-flash
 
 async function generateNewQuestions(previousAnswers = [], batchSize = 10) {
     let prompt;
-    // UPPDATERAT EXEMPEL MED NYA FÄLT
+    // UPPDATERAT EXEMPEL MED DE NYA FÄLTEN
     const example = `
 [
   {
@@ -24,8 +21,7 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 10) {
     "aiAnswer": "Ja",
     "aiConfidence": 85,
     "explanation": "Forskning visar att musik kan påverka stressnivåer och välmående.",
-    "counterArgument": "Vissa studier är inte reproducerbara, och effekten kan vara en placebo.",
-    "ultimateSummary": "Musik har en bevisad positiv effekt på välmående, men kausaliteten i fysisk hälsa kräver mer forskning."
+    "learning": "Musik har en bevisad positiv effekt på välmående. Vissa studier är dock inte reproducerbara, och kausaliteten i fysisk hälsa kräver mer forskning."
   },
   {
     "title": "Kulturens syfte",
@@ -34,54 +30,45 @@ async function generateNewQuestions(previousAnswers = [], batchSize = 10) {
     "aiAnswer": "Nej",
     "aiConfidence": 20,
     "explanation": "Kultur har många syften, inte bara att bevara traditioner.",
-    "counterArgument": "Utan fokus på bevarande riskerar samhällen att förlora sin identitet och historiska förståelse.",
-    "ultimateSummary": "Kultur är ett komplext fenomen med både bevarande och nyskapande funktioner, där det senare ofta är viktigast."
+    "learning": "Kultur är ett komplext fenomen med både bevarande och nyskapande funktioner, där det senare ofta är viktigast. Utan fokus på bevarande riskerar dock samhällen att förlora sin identitet."
   }
 ]
 `;
-    // UPPDATERADE KRAV MED TYDLIGGÖRANDE AV KONFIDENS SKALA
+    // FÖRENKLADE OCH TYDLIGARE KRAV
     const mustHaveFields = `
-    VIKTIGT: Varje fråga MÅSTE ha alla fält: "title", "text", "difficulty", "aiAnswer", "aiConfidence", "explanation", "counterArgument" och "ultimateSummary".
-    "aiAnswer" ska ALLTID vara "Ja" eller "Nej" (aldrig "Vet inte").
-    "aiConfidence" är ett heltal mellan 0 och 100 som visar AI:ns konfidens/sannolikhet för att svaret är "Ja".
-    - 0% innebär 100% säker på "Nej".
-    - 100% innebär 100% säker på "Ja".
-    - 50% är neutralt/osäkert. Undvik 50% som ett svar.
-    "explanation" ska vara max en mening och MÅSTE LOGISKT STÖDJA DITT BINÄRA SVAR ("aiAnswer").
-    "counterArgument" ska vara en kort, stark invändning eller alternativ synpunkt till frågan/aiAnswer (max två meningar).
-    "ultimateSummary" ska vara en kort slutgiltig sammanfattning av ämnet (max två meningar).
-    Fälten får aldrig utelämnas.
+    # JSON KRAV
+    * Alla fält ("title", "text", "difficulty", "aiAnswer", "aiConfidence", "explanation", "learning") MÅSTE inkluderas.
+    * **"text": MÅSTE vara en kort, jordnära och icke-akademisk fråga (max 15 ord).**
+    * "aiAnswer": Måste vara exakt "Ja" eller "Nej".
+    * "aiConfidence": Heltal 0-100. (0=100% säker på "Nej", 100=100% säker på "Ja", undvik 50).
+    * "explanation": Max 1 mening. Måste logiskt STÖDJA DITT BINÄRA SVAR ("aiAnswer").
+    * "learning": Ska vara en fullständig sammanfattning och motivering av ämnet, INKLUSIVE eventuella motargument/alternativa synpunkter. (Max tre korta meningar).
+    * "difficulty": Heltal från 1 (lättast) till 10 (svårast).
     `;
 
     if (previousAnswers && previousAnswers.length > 0) {
-        console.log('Generating questions based on previous answers for fusion and deepening.');
+        console.log('Generating questions based on marked topics.');
         prompt = `
-Du är en frågegenerator. Din uppgift är att analysera de underliggande ämnesområdena i följande ${previousAnswers.length} markerade frågor och skapa en intellektuell "fusion" av dessa ämnen.
+Du är en frågegenerator. Analysera de underliggande ämnesområdena i följande ${previousAnswers.length} markerade ämnen/titlar: ${previousAnswers.join(', ')}.
 
-Markerade frågor: ${previousAnswers.join(', ')}.
-
-Generera exakt ${batchSize} nya, avancerade och djuplodande ja/nej-frågor som utforskar det kombinerade ämnesområdet som skapas genom fusionen.
-VIKTIGT OM SVÅRIGHETSGRAD: Se till att du genererar frågor med olika "difficulty" från 1 (lättast) till 10 (svårast). Detta är kritiskt för sorteringen.
+Generera exakt ${batchSize} nya, avancerade och djuplodande ja/nej-frågor som intellektuellt "fusionerar" dessa ämnen. **Se till att frågorna är korta, jordnära och enkla att läsa, inte akademiskt röriga.**
 
 ${mustHaveFields}
+Se till att generera frågor med olika "difficulty" från 1 till 10.
 
-Returnera svaret som en JSON-array med exakt ${batchSize} objekt, och EXAKT enligt detta format:
+Returnera endast en JSON-array med exakt ${batchSize} objekt, EXAKT enligt detta format:
 ${example}
-Endast JSON-array, ingen text utanför.
-Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt formatet ovan.
 `;
     } else {
-        console.log('Generating initial questions without previous answers.');
+        console.log('Generating initial questions without marked topics.');
         prompt = `
-Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen.
-VIKTIGT OM SVÅRIGHETSGRAD: Se till att du genererar frågor med olika "difficulty" från 1 (lättast) till 10 (svårast). Detta är kritiskt för sorteringen.
+Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen. **Se till att frågorna är korta, jordnära och enkla att läsa, inte akademiskt röriga.**
 
 ${mustHaveFields}
+Se till att generera frågor med olika "difficulty" från 1 till 10.
 
-Returnera svaret som en JSON-array med exakt ${batchSize} objekt, och EXAKT enligt detta format:
+Returnera endast en JSON-array med exakt ${batchSize} objekt, EXAKT enligt detta format:
 ${example}
-Endast JSON-array, ingen text utanför.
-Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt formatet ovan.
 `;
     }
     try {
@@ -122,8 +109,7 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
                 aiAnswer: isJa ? "Ja" : "Nej",
                 aiConfidence: isJa ? 75 : 25, 
                 explanation: "Ingen förklaring tillgänglig.",
-                counterArgument: "Motargument saknas.",
-                ultimateSummary: "Sammanfattning saknas."
+                learning: "Ingen utökad lärdom tillgänglig." // NYTT FÄLT
             });
         }
         
@@ -169,8 +155,7 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
                 aiAnswer: answer,
                 aiConfidence: confidence,
                 explanation: typeof q.explanation === "string" && q.explanation.length > 0 ? q.explanation : "Ingen förklaring tillgänglig.",
-                counterArgument: typeof q.counterArgument === "string" && q.counterArgument.length > 0 ? q.counterArgument : "Motargument saknas.",
-                ultimateSummary: typeof q.ultimateSummary === "string" && q.ultimateSummary.length > 0 ? q.ultimateSummary : "Sammanfattning saknas."
+                learning: typeof q.learning === "string" && q.learning.length > 0 ? q.learning : "Ingen utökad lärdom tillgänglig.", // NYTT FÄLT
             };
         });
 
@@ -185,8 +170,7 @@ Om du inte kan skapa objekt, returnera ändå en array med dummy-objekt enligt f
             aiAnswer: "Nej",
             aiConfidence: 10,
             explanation: "Ingen förklaring tillgänglig.",
-            counterArgument: "Ett fel uppstod vid AI-anropet.",
-            ultimateSummary: "Kontrollera serverloggen och API-nyckeln."
+            learning: "Ingen förklaring tillgänglig." // NYTT FÄLT I FELHANTERAREN
         }];
     }
 }
@@ -195,6 +179,7 @@ router.post('/questions', async (req, res) => {
     console.log('previousAnswers:', req.body.previousAnswers);
     console.log('batchSize:', req.body.batchSize);
     const { previousAnswers, batchSize } = req.body;
+    // previousAnswers kommer från de markerade frågorna i frontend (main.js)
     const newQuestions = await generateNewQuestions(previousAnswers || [], batchSize || 10);
     res.json({
         questions: newQuestions

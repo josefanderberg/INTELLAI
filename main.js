@@ -1,4 +1,4 @@
-// Fil: ./main.js
+// Fil: ./main.js (UPPDATERAD FÖR "explanation" OCH "learning" – ingen counterArgument/ultimateSummary)
 
 let questions = [];
 let currentIndex = 0;
@@ -8,8 +8,7 @@ let isLoading = false;
 let showAISolution = false;
 let userConfidence = null; 
 let totalScore = 0;
-let showMore = false; 
-// Håller reda på vilken besvarad fråga som ska vara expanderad (index i answeredQuestions)
+let showMore = false; // Styr om den utökade förklaringen ska visas
 let expandedAnswer = null; 
 
 // --- KONSTANTER FÖR LOKAL LAGRING ---
@@ -31,12 +30,12 @@ async function fetchQuestions(spinQuestions = [], optionalTopic = null) {
         promptList.push("Diverse intellektuella teman");
     }
 
-    // OBS: Denna anrop kräver att din backend körs på localhost:3000
     try {
         const res = await fetch('http://localhost:3000/api/questions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ previousAnswers: promptList, batchSize: 10 })
+            // Skickar markerade frågor till backend
+            body: JSON.stringify({ previousAnswers: promptList, batchSize: 10 }) 
         });
 
         if (!res.ok) {
@@ -87,7 +86,7 @@ function saveAnswersAndScore() {
     localStorage.setItem(STORAGE_KEY_SCORE, totalScore.toString());
 }
 
-// --- NY FUNKTION: Rensa ALLA svar ---
+// --- FUNKTION: Rensa ALLA svar ---
 
 function clearAllAnswers() {
     if (!confirm("Är du säker på att du vill rensa alla tidigare frågor och nollställa din poäng? Detta kan inte ångras.")) {
@@ -122,6 +121,7 @@ function renderQuestions() {
         renderMarkedTitles();
         attachFetchMoreListener();
         attachClearAllListener(); 
+        attachDeepenQuestionListeners(); 
         return;
     }
 
@@ -131,6 +131,7 @@ function renderQuestions() {
         renderMarkedTitles();
         attachFetchMoreListener();
         attachClearAllListener(); 
+        attachDeepenQuestionListeners(); 
         return;
     }
     
@@ -160,9 +161,11 @@ function renderQuestions() {
     const difficulty = typeof q?.difficulty === "number" ? q.difficulty : 1;
     const aiAnswer = ["Ja", "Nej"].includes(q?.aiAnswer) ? q.aiAnswer : "Ja";
     const aiConfidence = typeof q?.aiConfidence === "number" ? q.aiConfidence : 50;
-    const explanation = q?.explanation ?? "Ingen förklaring tillgänglig.";
-    const counterArgument = q?.counterArgument ?? "Motargument saknas.";
-    const ultimateSummary = q?.ultimateSummary ?? "Sammanfattning saknas.";
+    
+    // De två nya/återinförda fälten
+    const explanation = q?.explanation ?? "Ingen kort förklaring.";
+    const learning = q?.learning ?? "Ingen fullständig lärdom tillgänglig."; 
+
 
     const questionDiv = document.createElement('div');
     questionDiv.className = "single-question";
@@ -249,8 +252,7 @@ function renderQuestions() {
         input.style.height = "30px"; 
         input.style.margin = "1rem 0";
         
-        // --- INBÄDDAD STYLING FÖR DEN HÖGA SLIDERN UTAN TUMME ---
-        
+        // --- INBÄDDAD STYLING FÖR SLIDER ---
         if (!document.getElementById('slider-style')) {
              const style = document.createElement('style');
              style.id = 'slider-style';
@@ -373,6 +375,7 @@ function renderQuestions() {
 
 
         const aiDiv = document.createElement('div');
+        aiDiv.className = "ai-response-details"; // Klass för enkel åtkomst
         aiDiv.style.marginTop = "1.2rem";
         aiDiv.style.background = "#eaf3ff";
         aiDiv.style.padding = "0.7rem";
@@ -380,24 +383,26 @@ function renderQuestions() {
         aiDiv.style.fontSize = "1.02rem";
         aiDiv.style.textAlign = "left";
         
-        // 1. Statiskt innehåll (feedback)
+        // 1. Statiskt innehåll (feedback och kort förklaring)
         const staticContent = document.createElement('div');
         staticContent.innerHTML = `
             <div style="font-weight:bold; margin-bottom: 0.5rem;">${feedbackString}</div>
             <strong>AI:s svar:</strong> ${aiAnswer} <br>
-            <strong>Förklaring:</strong> ${explanation}`;
+            <strong>Förklaring:</strong> ${explanation}`; // ANVÄNDER EXPLANATION HÄR
         aiDiv.appendChild(staticContent);
         
-        // 2. Knappen för att expandera/stänga detaljer
+        // --- LOGIK FÖR VISA MER (LEARNING) ---
+        
+        // Containern för den utökade fördjupningen
+        const deepExplanationContainer = document.createElement('div');
+        deepExplanationContainer.className = 'deep-explanation-container';
+        aiDiv.appendChild(deepExplanationContainer);
+
         const moreBtnContainer = document.createElement('div');
         moreBtnContainer.style.marginTop = "1.1rem";
         
         const moreBtn = document.createElement('button');
-        
-        moreBtn.textContent = showMore ? "Stäng detaljer" : "Läs mer (Detaljer)";
         moreBtn.className = "answer-btn";
-        moreBtn.style.background = "#eaeaea"; 
-        moreBtn.style.color = "#357ae8";
         moreBtn.style.padding = "0.5rem 1.2rem";
         moreBtn.style.fontSize = "1rem";
         moreBtn.style.border = "none";
@@ -405,34 +410,47 @@ function renderQuestions() {
         moreBtn.style.cursor = "pointer";
         moreBtn.style.display = "block";
         moreBtn.style.width = "fit-content";
-        
-        // FIX: Klickhanteraren som växlar state och ritar om ALLT
-        moreBtn.onclick = () => {
-            showMore = !showMore;
-            renderQuestions(); 
-        };
+        moreBtn.style.margin = "0 auto";
+
+
+        if (showMore) {
+            // Fördjupning visas
+            moreBtn.textContent = "Stäng fördjupning";
+            moreBtn.style.background = "#eaeaea"; 
+            moreBtn.style.color = "#357ae8";
+
+            // ANVÄND NYA FÄLTET 'learning'
+            deepExplanationContainer.innerHTML = `<div style="margin-top:1.2rem; text-align:left;">
+                <hr style="border: 0; border-top: 1px solid #cfd8e3; margin: 10px 0;">
+                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Lärdom & Fördjupning:</p>
+                <span style="color:black; font-size:0.95rem;">${learning}</span> 
+            </div>`;
+            
+            // Klickhanterare för att stänga
+            moreBtn.onclick = () => {
+                showMore = false;
+                renderQuestions(); 
+            };
+            
+        } else {
+            // Fördjupning är stängd
+             moreBtn.textContent = "Visa mer & Fördjupning";
+             moreBtn.style.background = "#4f8cff"; 
+             moreBtn.style.color = "#fff";
+             
+             // Klickhanterare för att öppna
+             moreBtn.onclick = () => {
+                showMore = true;
+                renderQuestions(); 
+            };
+        }
+
         moreBtnContainer.appendChild(moreBtn);
         aiDiv.appendChild(moreBtnContainer);
 
-        if (showMore) {
-            // 3. Detaljer (Motargument & Sammanfattning)
-            const detailsDiv = document.createElement('div');
-            detailsDiv.style.marginTop = "1.2rem";
-            detailsDiv.style.textAlign = "left";
-
-            detailsDiv.innerHTML = `<div style="margin-top:1.2rem; text-align:left;">
-                <hr style="border: 0; border-top: 1px solid #cfd8e3; margin: 10px 0;">
-                <strong>Motargument:</strong><br>
-                <span style="color:black; font-size:0.95rem;">${counterArgument}</span> 
-                <br><br>
-                <strong>Ultimat sammanfattning:</strong><br>
-                <span style="color:#2d3a4a; font-size:0.95rem;">${ultimateSummary}</span>
-            </div>`;
-            aiDiv.appendChild(detailsDiv);
-        }
-
         questionDiv.appendChild(aiDiv);
-
+        
+        // Next-knapp logiken (oförändrad)
         const nextBtnContainer = document.createElement('div');
         nextBtnContainer.style.display = "flex";
         nextBtnContainer.style.justifyContent = "center";
@@ -458,6 +476,7 @@ function renderQuestions() {
     renderMarkedTitles();
     attachFetchMoreListener();
     attachClearAllListener();
+    attachDeepenQuestionListeners(); 
 }
 
 
@@ -600,6 +619,11 @@ function renderChosenQuestions() {
             detailsDiv.style.borderTop = "1px solid #cfd8e3";
             detailsDiv.style.fontSize = "0.95rem";
             
+            // ANVÄND 'explanation' och 'learning' för expanderad vy
+            const explanationText = qObj.explanation ?? 'Kort förklaring saknas.';
+            const learningText = qObj.learning ?? 'Fullständig lärdom saknas.';
+            const newDifficulty = Math.min(10, qObj.difficulty + 2);
+
             const cornerScore = correct ? 
                 `<div style="position:absolute; bottom:10px; right:10px; font-weight:bold; color:green; font-size:1.5rem;">+1</div>` : 
                 '';
@@ -609,14 +633,23 @@ function renderChosenQuestions() {
                 <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Fråga:</p>
                 <p style="margin: 0 0 10px 0; color: #333;">${qObj.text}</p>
                 
-                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Förklaring:</p>
-                <p style="margin: 0 0 10px 0; color: #555;">${qObj.explanation}</p>
+                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">**AI:s Förklaring (Kort):**</p>
+                <p style="margin: 0 0 10px 0; color: #555;">${explanationText}</p>
                 
-                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Motargument:</p>
-                <p style="margin: 0 0 10px 0; color: black;">${qObj.counterArgument}</p> 
-                
-                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Sammanfattning:</p>
-                <p style="margin: 0; color: #2d3a4a;">${qObj.ultimateSummary}</p>
+                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">**Lärdom & Fördjupning:**</p>
+                <p style="margin: 0; color: #2d3a4a;">${learningText}</p>
+
+
+                <div style="margin-top: 1.5rem; text-align: center;">
+                    <button class="deepen-btn" 
+                        data-index="${index}"
+                        data-title="${qObj.title}"
+                        data-text="${qObj.text}"
+                        data-difficulty="${qObj.difficulty}"
+                        style="background:#f0f5ff; color:#357ae8; border:1px solid #357ae8; border-radius:8px; padding:0.5rem 1.5rem; font-size:0.95rem; cursor:pointer; font-weight:500;">
+                        Utveckla fråga (+${newDifficulty})
+                    </button>
+                </div>
             `;
             li.appendChild(detailsDiv);
         }
@@ -624,6 +657,9 @@ function renderChosenQuestions() {
         ul.appendChild(li);
     });
     chosenContainer.appendChild(ul);
+    
+    // NYTT: Koppla lyssnare efter att elementen har renderats
+    attachDeepenQuestionListeners();
 }
 
 
@@ -647,15 +683,18 @@ function handleQuestionSelect(questionObj, confidence) {
         totalScore += 1;
     }
     
+    // Inkludera de nya fälten i det besvarade objektet
     answeredQuestions.unshift({ 
         ...questionObj, 
         userConfidence: confidence,
+        explanation: questionObj.explanation, 
+        learning: questionObj.learning, // NYTT FÄLT
     });
     
     saveAnswersAndScore();
     
     showAISolution = true;
-    showMore = false; // Säkerställer att detaljer är stängda när svaret visas först
+    showMore = false; // Säkerställer att djupförklaringen är stängd initialt
     renderQuestions();
 }
 
@@ -717,8 +756,69 @@ function unmarkAllQuestions() {
     renderMarkedTitles(); 
 }
 
+// --- FUNKTIONER FÖR VIDAREUTVECKLING (oförändrade) ---
+
+async function handleDeepenQuestion(originalQuestion) {
+    if (isLoading) return;
+    
+    isLoading = true;
+    renderQuestions(); // Visa laddningsindikator
+
+    try {
+        // Observera: Den här funktionen använder inte 'learning' eller 'explanation' vid POST till /api/deepen, 
+        // men det är okej eftersom backend-logiken för /deepen troligen bara behöver de tre basfälten.
+        const res = await fetch('http://localhost:3000/api/deepen', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(originalQuestion) // Skicka hela frågan
+        });
+
+        if (!res.ok) {
+            throw new Error(`HTTP error! status: ${res.status}`);
+        }
+        
+        const data = await res.json();
+        
+        if (data.question) {
+            // Lägg till den nya, fördjupade frågan i kön av obesvarade frågor
+            questions.unshift(data.question); 
+            currentIndex = 0; // Se till att vi börjar visa den nya frågan
+            saveQuestionsToLocalStorage();
+            // Stäng den expanderade vyn i listan
+            expandedAnswer = null; 
+        } else {
+            console.error("Fel: Inget frågeobjekt returnerades från '/deepen'.");
+        }
+        
+    } catch (error) {
+        console.error("Kunde inte vidareutveckla frågan:", error);
+    }
+    
+    isLoading = false;
+    renderQuestions();
+}
+
+function attachDeepenQuestionListeners() {
+    document.querySelectorAll('.deepen-btn').forEach(button => {
+        button.onclick = (e) => {
+            e.stopPropagation(); // Stoppa att kortet stängs/öppnas
+            
+            // Hämta data från data-attributen
+            const originalQuestion = {
+                title: button.dataset.title,
+                text: button.dataset.text,
+                difficulty: parseInt(button.dataset.difficulty, 10)
+            };
+
+            handleDeepenQuestion(originalQuestion);
+        };
+    });
+}
+
+
 window.addEventListener('DOMContentLoaded', () => {
     initQuestions();
-    attachFetchMoreListener();
+    // Lägger till lyssnare för de statiska knapparna vid initiering
+    attachFetchMoreListener(); 
     attachClearAllListener(); 
 });
