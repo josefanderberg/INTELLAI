@@ -35,118 +35,154 @@ const mustHaveFields = `
     `;
 
 
-// ÄNDRAD SIGNATUR: Tar nu emot optionalTopic och optionalDifficulty
-async function generateNewQuestions(previousAnswers = [], optionalTopic = null, optionalDifficulty = null, batchSize = 10) {
-    let prompt;
+/**
+ * NY FUNKTION: Skapar en prompt för en uppföljningsfråga baserat på full kontext.
+ * @param {object} questionObj - Det fullständiga frågeobjektet från klienten.
+ * @returns {string} Den specifika prompten för AI:n.
+ */
+function createFollowUpPrompt(questionObj) {
+    // Försöker matcha 'Titel (N)'
+    const match = questionObj.title.match(/(.*)\s\((\d+)\)$/);
+    let baseTitle;
+    let newLevel;
+    let currentDifficulty = typeof questionObj.difficulty === 'number' ? questionObj.difficulty : 5;
     
-    // NYTT: Bygg prompt-del för svårighetsgrad
-    let difficultyPrompt = "";
-    if (optionalDifficulty) {
-        difficultyPrompt = `Fokusera på att generera de nya frågorna med en svårighetsgrad runt ${optionalDifficulty} (1=lätt, 10=svårt).`;
-    }
-
-    // NYTT: Lägg till optionalTopic i topicInfo om det finns
-    let topicInfo = previousAnswers.join('; ');
-    if (optionalTopic && optionalTopic.trim().length > 0) {
-        topicInfo = `Ämne: ${optionalTopic.trim()}; ${topicInfo}`;
-    }
-
-    const numFollowUp = previousAnswers.filter(t => t.match(/\(\d+\)$/)).length;
-    const numNewQuestions = batchSize - numFollowUp;
-
-    if (topicInfo.length > 0) {
-        console.log('Generating questions based on marked topics and/or optional topic.');
-        prompt = `
-Du är en frågegenerator. Din uppgift är att leverera exakt ${batchSize} frågor.
-
-**Huvuduppgift:** Analysera följande ämnen/titlar: ${topicInfo}.
-
-**1. Utvecklingsfrågor (${numFollowUp} st):**
-För varje titel som har ett nummer inom parentes (t.ex. 'Kulturens syfte (2)'), generera en **ny, djupare, mer avancerad** uppföljningsfråga baserad på den ursprungliga titeln. Titeln ska öka nivån, t.ex. 'Kulturens syfte (3)'. Uppföljningsfrågor MÅSTE ha en högre 'difficulty'.
-
-**2. Nya Frågor (${numNewQuestions} st):**
-Generera ${numNewQuestions} nya, unika ja/nej-frågor. ${difficultyPrompt}
-
-**Krav för alla frågor:**
-* **Frågorna måste vara korta, jordnära och enkla att läsa, inte akademiskt röriga.**
-
-${mustHaveFields}
-Returnera endast en JSON-array med exakt ${batchSize} objekt, EXAKT enligt detta format:
-${example}
-`;
+    if (match) {
+        baseTitle = match[1];
+        const currentLevel = parseInt(match[2], 10);
+        newLevel = currentLevel + 1;
     } else {
-        console.log('Generating initial questions without marked topics.');
-        prompt = `
-Du är en frågegenerator. Skapa exakt ${batchSize} nya, unika och intressanta ja/nej-frågor om olika ämnen. ${difficultyPrompt}
+        baseTitle = questionObj.title;
+        newLevel = 2; // Startar på nivå (2)
+    }
 
-**Se till att frågorna är korta, jordnära och enkla att läsa, inte akademiskt röriga.**
+    const newTitle = `${baseTitle} (${newLevel})`;
+    
+    // Garanterar att svårighetsgraden ökar (max 10)
+    const newDifficulty = Math.min(10, currentDifficulty + 1);
 
-${mustHaveFields}
+    return `
+        - **FORTSÄTTNING FRÅGA**: Använd frågan nedan som grund för en NY, mer avancerad, fördjupande eller relaterad fråga.
+        - **TITEL**: MÅSTE vara EXAKT "${newTitle}".
+        - **NY SVÅRIGHETSGRAD**: MÅSTE vara minst ${newDifficulty} (högre än föregående nivå).
+        - **TIDIGARE FRÅGETEXT**: "${questionObj.text}"
+        - **TIDIGARE KORT FÖRKLARING**: "${questionObj.explanation}"
+        - **TIDIGARE LÄRDOM/FÖRDJUPNING**: "${questionObj.learning}"
+        - **MÅL**: Skapa en ny ja/nej-fråga som bygger på denna information och utmanar användaren mer.
+    `;
+}
 
-Returnera endast en JSON-array med exakt ${batchSize} objekt, EXAKT enligt detta format:
-${example}
-`;
+
+// ÄNDRAD SIGNATUR: Tar nu emot array av objekt i previousAnswers
+async function generateNewQuestions(previousAnswers = [], optionalTopic = null, optionalDifficulty = null, batchSize = 10) {
+    const followUpQuestionsPrompts = [];
+    const generalPrompts = [];
+    
+    // 1. Skapa Prompter för uppföljningsfrågor (baserat på markerade frågor med full kontext)
+    if (previousAnswers && previousAnswers.length > 0) {
+        previousAnswers.forEach(qObj => {
+            if (qObj && qObj.title) {
+                // Skapa en specifik, detaljerad prompt för uppföljningsfrågan
+                followUpQuestionsPrompts.push(createFollowUpPrompt(qObj));
+            }
+        });
+    }
+
+    // 2. Skapa allmänna/nya frågor (för att fylla batchen)
+    let generalTopic = optionalTopic && optionalTopic.trim() !== '' ? optionalTopic.trim() : "Diverse intellektuella teman";
+    
+    let diffConstraint = '';
+    if (optionalDifficulty && typeof optionalDifficulty === 'number') {
+        diffConstraint = `Fokusera på att generera frågor med svårighetsgrad runt ${optionalDifficulty}.`;
     }
     
+    const countFollowUp = followUpQuestionsPrompts.length;
+    const countNew = batchSize - countFollowUp;
+    
+    if (countNew > 0) {
+        const generalPrompt = `Generera exakt ${countNew} NYA, originella, intellektuella sanning/falskt-frågor. Dessa frågor får INTE vara en uppföljning (ingen (N) i titeln). De nya frågorna ska handla om ämnet: ${generalTopic}. ${diffConstraint}`;
+        generalPrompts.push(generalPrompt);
+    }
+    
+    const combinedPrompts = [...followUpQuestionsPrompts, ...generalPrompts];
+    
+    if (combinedPrompts.length === 0) {
+         return [{
+            title: "Ingen input",
+            text: "Du måste antingen ange ett ämne eller markera en fråga för att få nya frågor.",
+            difficulty: 1,
+            aiAnswer: "Nej",
+            aiConfidence: 10,
+            explanation: "Ingen förklaring tillgänglig.",
+            learning: "Ingen förklaring tillgänglig." 
+        }];
+    }
+
+    // Kombinera alla instruktioner till en enda prompt för AI:n
+    const systemInstruction = `Du är en intelligent och utmanande AI som genererar sanning/falskt-frågor i JSON-format. Varje svar MÅSTE vara en lista av JSON-objekt som strikt följer detta format och dessa krav. ${mustHaveFields} Använd INTE markdown runt JSON-utdata. Här är ett exempelsvar: ${example}. Svara enbart med JSON-listan.`;
+    
+    const userPrompt = combinedPrompts.join('\n\n---\n\n'); 
+
+    console.log('Final AI Prompt:', userPrompt);
+
+
     try {
         const response = await ai.models.generateContent({
             model: model,
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
             config: {
-                responseMimeType: "application/json"
-            }
+                systemInstruction: systemInstruction,
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "array",
+                    items: {
+                        type: "object",
+                        properties: {
+                            title: { type: "string" },
+                            text: { type: "string" },
+                            difficulty: { type: "integer" },
+                            aiAnswer: { type: "string" },
+                            aiConfidence: { type: "integer" },
+                            explanation: { type: "string" },
+                            learning: { type: "string" },
+                        },
+                        required: ["title", "text", "difficulty", "aiAnswer", "aiConfidence", "explanation", "learning"],
+                    },
+                },
+            },
         });
-        let data = response.text.trim();
-        console.log("Raw AI response:", data);
 
-        let arr;
+        const rawJsonText = response.text.trim();
+        let questionsList;
+        
         try {
-            arr = JSON.parse(data);
+            questionsList = JSON.parse(rawJsonText);
         } catch (e) {
-            try {
-                arr = JSON.parse(data).questions;
-            } catch (e2) {
-                arr = [];
-            }
+            console.error("Failed to parse JSON from AI:", rawJsonText);
+            questionsList = [];
         }
-
-        if (!Array.isArray(arr)) {
-            arr = [];
+        
+        if (!Array.isArray(questionsList)) {
+            questionsList = [questionsList]; // Hantera om AI:n returnerar ett enda objekt
         }
+        
+        // --- VALIDERING & SORTERING ---
 
-        // Steg 1: Separera utvecklingsfrågor (Follow-ups) från nya frågor
-        const allQuestions = arr.slice(0, batchSize);
+        // Steg 1: Separera i de två grupperna baserat på AI:s output
+        const followUpQuestions = questionsList.filter(q => q.title && q.title.match(/\(\d+\)$/));
+        let finalOthers = questionsList.filter(q => q.title && !q.title.match(/\(\d+\)$/));
 
-        const followUpQuestions = allQuestions.filter(q => q.title.match(/\(\d+\)$/));
-        let finalOthers = allQuestions.filter(q => !q.title.match(/\(\d+\)$/));
-
-        // Steg 2: Sortera de nya frågorna (de som inte är follow-up) baserat på AI:ns difficulty.
+        // Steg 2: Sortera de nya frågorna efter svårighetsgrad
         finalOthers.sort((a, b) => {
             const diffA = typeof a.difficulty === 'number' ? a.difficulty : 5;
             const diffB = typeof b.difficulty === 'number' ? b.difficulty : 5;
             return diffA - diffB; // Lättast först
         });
 
-        // Steg 3: Samla ihop - Utvecklingsfrågorna MÅSTE komma först.
+        // Steg 3: Samla ihop - Uppföljningsfrågor MÅSTE komma först.
         let combinedQuestions = [...followUpQuestions, ...finalOthers];
-        
-        // Fyll på med dummy-objekt om AI inte levererade tillräckligt
-        while (combinedQuestions.length < batchSize) {
-            const isJa = combinedQuestions.length % 2 === 0;
-            combinedQuestions.push({
-                title: `Dummy titel ${combinedQuestions.length + 1}`,
-                text: `(AI saknar frågetext, dummy ${combinedQuestions.length + 1})`,
-                difficulty: 5, // Default till 5
-                aiAnswer: isJa ? "Ja" : "Nej",
-                aiConfidence: isJa ? 75 : 25, 
-                explanation: "Ingen förklaring tillgänglig.",
-                learning: "Ingen utökad lärdom tillgänglig." 
-            });
-        }
-        
-        combinedQuestions = combinedQuestions.slice(0, batchSize);
 
-        // Steg 4: Validera och rensa data. BEHÅLL AI:s difficulty.
+        // Steg 4: Validera data och säkerställ korrekt fältstruktur
         combinedQuestions = combinedQuestions.map((q, i) => {
             let confidence;
             let initialConfidence = typeof q.aiConfidence === "number" && q.aiConfidence >= 0 && q.aiConfidence <= 100 
@@ -163,34 +199,23 @@ ${example}
             // Justera svaret baserat på den validerade confidence
             const answer = confidence >= 51 ? "Ja" : "Nej";
             
-            // NYTT: Behåll AI:s svårighetsgrad (eller default till 5 om den är trasig)
+            // Behåll AI:s svårighetsgrad (eller default till 5 om den är trasig)
             const finalDifficulty = typeof q.difficulty === 'number' && q.difficulty >= 1 && q.difficulty <= 10 ? q.difficulty : 5;
-
 
             return {
                 title: typeof q.title === "string" && q.title.length > 0 ? q.title : `Dummy titel ${i + 1}`,
                 text: typeof q.text === "string" && q.text.length > 0 ? q.text : `(AI saknar frågetext, dummy ${i + 1})`,
-                difficulty: finalDifficulty, // ANVÄNDER AI:s SVÅRIGHETSGRAD
+                difficulty: finalDifficulty,
                 aiAnswer: answer,
                 aiConfidence: confidence,
                 explanation: typeof q.explanation === "string" && q.explanation.length > 0 ? q.explanation : "Ingen förklaring tillgänglig.",
                 learning: typeof q.learning === "string" && q.learning.length > 0 ? q.learning : "Ingen utökad lärdom tillgänglig.", 
             };
-        });
+        }).slice(0, batchSize);
 
-        // SLUTLIG SORTERING:
-        // Vi måste sortera igen eftersom valideringen kan ha ändrat ordningen på follow-ups och others.
         
-        const finalFollowUps = combinedQuestions.filter(q => q.title.match(/\(\d+\)$/));
-        const finalOthersSorted = combinedQuestions.filter(q => !q.title.match(/\(\d+\)$/));
-        
-        // Sortera de icke-utvecklade frågorna igen efter deras FAKTISKA difficulty (som AI:n gav)
-        finalOthersSorted.sort((a, b) => a.difficulty - b.difficulty);
-        
-        let finalSortedList = [...finalFollowUps, ...finalOthersSorted];
-
-        console.log("Returning questions to client:", finalSortedList.slice(0, batchSize));
-        return finalSortedList.slice(0, batchSize);
+        console.log("Returning questions to client:", combinedQuestions);
+        return combinedQuestions;
     } catch (error) {
         console.error("Error generating questions from AI:", error);
         return [{
@@ -205,12 +230,13 @@ ${example}
     }
 }
 
-// KORRIGERAD ROUTE: Tar emot nya fält och skickar dem vidare
+// KORRIGERAD ROUTE: Tar emot array av objekt i previousAnswers
 router.post('/questions', async (req, res) => {
     console.log('POST /api/questions called');
-    const { previousAnswers, batchSize, optionalTopic, optionalDifficulty } = req.body;
+    // previousAnswers är nu en array av objekt med full kontext
+    const { previousAnswers, batchSize, optionalTopic, optionalDifficulty } = req.body; 
     
-    console.log('previousAnswers:', previousAnswers);
+    console.log('Number of marked questions (full context):', previousAnswers ? previousAnswers.length : 0);
     console.log('optionalTopic:', optionalTopic);
     console.log('optionalDifficulty:', optionalDifficulty);
     console.log('batchSize:', batchSize);

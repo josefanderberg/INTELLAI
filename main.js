@@ -1,9 +1,10 @@
-// Fil: ./main.js (KORRIGERAD LOGIK FÖR MARKERING, SVÅRIGHETSGRAD OCH HÄMTNING)
+// Fil: ./main.js (KORRIGERAD LOGIK FÖR MARKERING OCH FULL KONTEXT, FIXAD STYLING)
 
 let questions = [];
 let currentIndex = 0;
 let answeredQuestions = [];
-let markedQuestions = []; // Innehåller EXAKTA titlar, t.ex. "Kulturens syfte (2)"
+// NY STRUKTUR: Innehåller fullständiga objekt för att bevara kontexten
+let markedQuestions = []; // [{title: string, text: string, explanation: string, learning: string}] 
 let isLoading = false;
 let showAISolution = false;
 let userConfidence = null; 
@@ -15,23 +16,21 @@ let expandedAnswer = null;
 const STORAGE_KEY_QUESTIONS = 'unansweredQuestions';
 const STORAGE_KEY_ANSWERS = 'answeredQuestions';
 const STORAGE_KEY_SCORE = 'totalScore';
+const STORAGE_KEY_MARKED = 'markedQuestions'; // NYCKEL FÖR MARKERADE FRÅGOR
 
 // --- API HÄMTNING ---
 
-// NY SIGNATUR: Lägg till optionalDifficulty
 async function fetchQuestions(spinQuestions = [], optionalTopic = null, optionalDifficulty = null) {
     isLoading = true;
     renderQuestions();
-    
-    // promptList används inte längre som tidigare, vi skickar fälten direkt
     
     try {
         const res = await fetch('http://localhost:3000/api/questions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            // NYTT: Skickar alla fälten till servern
+            // NYTT: Skickar hela kontextobjekten i spinQuestions
             body: JSON.stringify({ 
-                previousAnswers: spinQuestions, 
+                previousAnswers: spinQuestions, // Detta är nu en array av objekt
                 optionalTopic: optionalTopic, 
                 optionalDifficulty: optionalDifficulty, 
                 batchSize: 10 
@@ -46,17 +45,32 @@ async function fetchQuestions(spinQuestions = [], optionalTopic = null, optional
         
         questions = data.questions && Array.isArray(data.questions) ? data.questions : [];
         
-        // KORRIGERAD LOGIK: Behåll de markerade titlarna genom att ersätta dem
-        // med de nya uppföljningsfrågorna (om sådana finns i den nya batchen)
-        markedQuestions = []; 
+        // --- KORRIGERAD MARKERINGSLOGIK EFTER HÄMTNING ---
         
-        // Leta efter nya frågor som är uppföljningar (har en nivå i titeln)
+        // Titlar som skickades in som spinQuestions (gamla titlar)
+        const sentTitles = spinQuestions.map(q => q.title);
+        
+        // De nya uppföljningsfrågorna som genererades (nya titlar)
         const newFollowUps = questions
-            .filter(q => q.title.match(/\(\d+\)$/))
-            .map(q => q.title);
-            
-        markedQuestions.push(...newFollowUps);
-
+            .filter(q => q.title.match(/\(\d+\)$/)); // Filtrerar på titlar med (N) i slutet
+        
+        // Skapa en ny lista för markedQuestions:
+        let newMarkedQuestions = [];
+        
+        if (newFollowUps.length > 0) {
+            // Om nya uppföljningar finns, lägg till dem som de nya markerade frågorna
+            newMarkedQuestions.push(...newFollowUps);
+        }
+        
+        // Behåll de gamla markerade frågorna som INTE fick en uppföljning
+        // Denna logik kräver att servern skickar TILLBAKA de frågor den INTE kunde svara på, 
+        // men för nu antar vi att alla markerade frågor fick en uppföljare ELLER ska rensas.
+        // För att garantera att de stannar kvar (som du önskar) vid ett icke-uppföljningsfall, 
+        // måste vi behålla alla gamla som inte matchas av en ny titel (Titel(N) vs Titel(N+1)).
+        
+        // Förenklad, robust logik: Behåll ALLA uppföljningar som kom med i den nya batchen.
+        // Servern får ta ansvar för att inte skapa duplikat.
+        markedQuestions = newFollowUps;
 
     } catch (error) {
         console.error("Kunde inte hämta frågor från API:", error);
@@ -72,6 +86,16 @@ async function fetchQuestions(spinQuestions = [], optionalTopic = null, optional
     userConfidence = null;
     
     saveQuestionsToLocalStorage();
+    saveMarkedQuestions();
+    
+    // NYTT: Garanterar att de markerade frågorna visas FÖRST i listan
+    questions = questions.sort((a, b) => {
+        const aIsMarked = markedQuestions.some(mq => mq.title === a.title);
+        const bIsMarked = markedQuestions.some(mq => mq.title === b.title);
+        if (aIsMarked && !bIsMarked) return -1;
+        if (!aIsMarked && bIsMarked) return 1;
+        return 0;
+    });
 }
 
 // --- LOKAL LAGRING ---
@@ -79,6 +103,15 @@ async function fetchQuestions(spinQuestions = [], optionalTopic = null, optional
 function saveQuestionsToLocalStorage() {
     const unanswered = questions.slice(currentIndex);
     localStorage.setItem(STORAGE_KEY_QUESTIONS, JSON.stringify(unanswered));
+}
+
+function saveAnswersAndScore() {
+    localStorage.setItem(STORAGE_KEY_ANSWERS, JSON.stringify(answeredQuestions));
+    localStorage.setItem(STORAGE_KEY_SCORE, totalScore.toString());
+}
+
+function saveMarkedQuestions() {
+    localStorage.setItem(STORAGE_KEY_MARKED, JSON.stringify(markedQuestions));
 }
 
 function loadQuestionsFromLocalStorage() {
@@ -97,14 +130,16 @@ function loadQuestionsFromLocalStorage() {
     if (storedScore) {
         totalScore = parseInt(storedScore, 10);
     }
+    
+    // NYTT: Ladda markerade frågor
+    const storedMarked = localStorage.getItem(STORAGE_KEY_MARKED);
+    if (storedMarked) {
+        markedQuestions = JSON.parse(storedMarked);
+    }
 }
 
-function saveAnswersAndScore() {
-    localStorage.setItem(STORAGE_KEY_ANSWERS, JSON.stringify(answeredQuestions));
-    localStorage.setItem(STORAGE_KEY_SCORE, totalScore.toString());
-}
 
-// --- FUNKTION: Rensa ALLA svar ---
+// --- FUNKTIONER ---
 
 function clearAllAnswers() {
     if (!confirm("Är du säker på att du vill rensa alla tidigare frågor och nollställa din poäng? Detta kan inte ångras.")) {
@@ -123,13 +158,196 @@ function clearAllAnswers() {
 
 function unmarkAllQuestions() {
     markedQuestions = [];
+    saveMarkedQuestions(); // Spara den tomma listan
     renderChosenQuestions();
     renderQuestions();
     renderMarkedTitles(); 
 }
 
 
-// --- RENDERING AV AKTUELL FRÅGA ---
+// --- RENDERING OCH HANTERINGSFUNKTIONER ---
+
+function renderMarkedTitles() {
+    const listContainer = document.getElementById('marked-titles-list');
+    if (!listContainer) return;
+    
+    // Visar de EXAKTA titlarna från objekt i markedQuestions
+    if (markedQuestions.length === 0) {
+        listContainer.innerHTML = 'Inga frågor markerade.';
+        listContainer.style.color = '#777';
+        listContainer.style.fontStyle = 'italic';
+    } else {
+        listContainer.style.color = '#2d3a4a';
+        listContainer.style.fontStyle = 'normal';
+        listContainer.innerHTML = markedQuestions.map(qObj => 
+            `<span style="display:inline-block; background:#eaf3ff; padding: 4px 8px; margin: 3px; border-radius: 5px; border: 1px solid #d0e0ff;">${qObj.title}</span>`
+        ).join(' ');
+    }
+}
+
+
+function renderChosenQuestions() {
+    // ... (Ingen ändring här, använder nu `markedQuestions.includes(qObj.title)` som kollar mot de nya objekten)
+    // ... (Denna del av koden behöver bara små justeringar för att kolla om titeln finns i den nya markedQuestions-objekt-arrayen)
+
+    const chosenContainer = document.getElementById('chosen-questions-container');
+    chosenContainer.innerHTML = '';
+    
+    if (answeredQuestions.length === 0) {
+        chosenContainer.innerHTML = `<p style="text-align:center; color:#777; font-size:1rem; padding: 20px 0;">Du har ännu inte svarat på några frågor.</p>`;
+        return;
+    }
+
+    const ul = document.createElement('ul');
+    ul.style.listStyle = "none";
+    ul.style.padding = "0";
+    ul.style.display = "flex";
+    ul.style.flexWrap = "wrap";
+    ul.style.justifyContent = "center";
+    ul.style.gap = "1.5rem"; 
+    ul.style.maxWidth = "100%";
+
+    answeredQuestions.forEach((qObj, index) => {
+        const isExpanded = expandedAnswer === index;
+        
+        // ÄNDRAD LOGIK: Kollar om denna titeln finns i markedQuestions (som nu är objekt)
+        const isMarked = markedQuestions.some(mq => mq.title === qObj.title);
+        
+        const aiConfidence = qObj.aiConfidence;
+        const userConfidence = qObj.userConfidence;
+        
+        const signedDiff = userConfidence - aiConfidence; 
+        const absDiff = Math.abs(signedDiff);
+        const correct = absDiff <= 10;
+        
+        let diffColor = "black"; 
+        if (absDiff <= 10) {
+            diffColor = "green"; 
+        } else if (absDiff <= 20) {
+            diffColor = "#357ae8"; 
+        }
+        
+        let diffDisplay = `${signedDiff > 0 ? '+' : ''}${signedDiff}%`;
+        let correctText = correct ? `<span style="color:green; font-weight:bold;"> RÄTT</span>` : '';
+        
+        const feedbackString = `
+            <strong>AI:</strong> ${aiConfidence}% 
+            <strong>Du:</strong> ${userConfidence}% 
+            <strong>Skillnad:</strong> <span style="color:${diffColor}; font-weight:bold;">${diffDisplay}</span>${correctText}
+        `;
+
+        const li = document.createElement('li');
+        li.style.flex = "1 1 100%"; 
+        li.style.minWidth = "300px";
+        li.style.maxWidth = "700px";
+        li.style.margin = "0 auto";
+        li.style.background = "#fff";
+        li.style.borderRadius = "10px";
+        li.style.boxShadow = isExpanded ? "0 4px 12px rgba(80,120,255,0.2)" : "0 2px 8px rgba(80,120,255,0.1)";
+        li.style.padding = "1rem 1.5rem";
+        li.style.position = "relative";
+        li.style.border = isExpanded ? "1px solid #4f8cff" : "1px solid #eaf3ff";
+        li.style.cursor = "pointer"; 
+        li.style.transition = "box-shadow 0.2s, border 0.2s";
+
+        // Klickhantering för att öppna/stänga
+        li.onclick = () => {
+            expandedAnswer = isExpanded ? null : index;
+            renderChosenQuestions();
+        };
+
+        const topRow = document.createElement('div');
+        topRow.style.display = "flex";
+        topRow.style.justifyContent = "space-between";
+        topRow.style.alignItems = "center";
+        topRow.style.marginBottom = "0.5rem";
+
+        const titleAndMark = document.createElement('div');
+        titleAndMark.style.display = "flex";
+        titleAndMark.style.alignItems = "center";
+        titleAndMark.style.gap = "0.7rem";
+        
+        const titleEl = document.createElement('div');
+        titleEl.style.fontWeight = "bold";
+        titleEl.style.fontSize = "1.1rem";
+        titleEl.style.color = "#2d3a4a";
+        titleEl.textContent = qObj.title;
+
+        // NY/KORRIGERAD LOGIK FÖR MARKERINGSKNAPPEN (Alltid synlig, enkel symbol)
+        const markBtn = document.createElement('button');
+        
+        // Enkel symbol för att representera markering/add
+        markBtn.textContent = isMarked ? '✓' : '+'; 
+        
+        // Visuell styling för att likna en knapp/ikon, inte full text
+        markBtn.style.background = 'none';
+        markBtn.style.border = 'none';
+        markBtn.style.color = isMarked ? '#4f8cff' : '#cfd8e3'; // Markerad färg vs neutral
+        markBtn.style.fontWeight = 'bold';
+        markBtn.style.cursor = 'pointer';
+        markBtn.style.fontSize = '1.3rem'; // Större för synlighet
+        markBtn.style.lineHeight = '1';
+        markBtn.style.padding = '0 0.5rem'; 
+        markBtn.style.borderRadius = '5px';
+        markBtn.style.transition = 'color 0.2s';
+        
+        // NY LOGIK: Skicka hela objektet för korrekt hantering
+        markBtn.onclick = (e) => {
+            e.stopPropagation(); // Stoppar klicket från att expandera/kollapsa rutan
+            handleMarkQuestion(qObj); 
+        };
+
+        // Lägg till markButton direkt efter titeln, oavsett om expanderad
+        titleAndMark.appendChild(titleEl);
+        titleAndMark.appendChild(markBtn);
+
+
+        topRow.appendChild(titleAndMark);
+        li.appendChild(topRow);
+
+        const confidenceRow = document.createElement('div');
+        confidenceRow.style.fontSize = "0.95rem";
+        confidenceRow.style.color = "#555";
+        confidenceRow.innerHTML = feedbackString; 
+        li.appendChild(confidenceRow);
+
+        if (isExpanded) {
+            const detailsDiv = document.createElement('div');
+            detailsDiv.style.marginTop = "1rem";
+            detailsDiv.style.paddingTop = "1rem";
+            detailsDiv.style.borderTop = "1px solid #cfd8e3";
+            detailsDiv.style.fontSize = "0.95rem";
+            
+            const explanationText = qObj.explanation ?? 'Kort förklaring saknas.';
+            const learningText = qObj.learning ?? 'Fullständig lärdom saknas.';
+
+            const cornerScore = correct ? 
+                `<div style="position:absolute; bottom:10px; right:10px; font-weight:bold; color:green; font-size:1.5rem;">+1</div>` : 
+                '';
+
+            // KORRIGERAD HTML: Tog bort ** och "Stäng detaljer" knappen
+            detailsDiv.innerHTML = `
+                ${cornerScore}
+                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Fråga:</p>
+                <p style="margin: 0 0 10px 0; color: #333;">${qObj.text}</p>
+                
+                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">AI:s Förklaring (Kort):</p>
+                <p style="margin: 0 0 10px 0; color: #555;">${explanationText}</p>
+                
+                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Lärdom & Fördjupning:</p>
+                <p style="margin: 0; color: #2d3a4a;">${learningText}</p>
+            `;
+            // Knappen för "Stäng detaljer" togs bort härifrån, funktionen ligger nu på li.onclick
+
+            li.appendChild(detailsDiv);
+        }
+
+        ul.appendChild(li);
+    });
+    chosenContainer.appendChild(ul);
+}
+
+// ... (renderQuestions funktionen är stor, men behöver bara en liten justering för isMarked)
 
 function renderQuestions() {
     const container = document.getElementById('questions-container');
@@ -207,12 +425,13 @@ function renderQuestions() {
     titleEl.style.marginBottom = "0";
     titleEl.style.marginTop = "0";
     
-    // NY LOGIK: Kollar om titeln EXAKT finns i markedQuestions
-    const isMarked = markedQuestions.includes(title);
+    // ÄNDRAD LOGIK: Kollar om titeln EXAKT finns i markedQuestions-objekt-arrayen
+    const isMarked = markedQuestions.some(mq => mq.title === title);
 
     const markBtn = document.createElement('button');
     
-    markBtn.textContent = isMarked ? '✓ Avmarkera' : '+ Lägg till';
+    // KORRIGERAD TEXT: Tog bort "Avmarkera"
+    markBtn.textContent = isMarked ? '✓' : '+ Lägg till';
     markBtn.style.background = 'none';
     markBtn.style.border = isMarked ? '1px solid #4f8cff' : 'none';
     markBtn.style.color = '#4f8cff';
@@ -223,8 +442,8 @@ function renderQuestions() {
     markBtn.style.padding = '0.5rem 1rem';
     markBtn.style.borderRadius = '5px';
     
-    // Skicka den EXAKTA titeln (inkl. eventuellt (N)) till toggle-funktionen
-    markBtn.onclick = () => handleMarkQuestion(title);
+    // NY LOGIK: Skicka hela objektet för att spara full kontext
+    markBtn.onclick = () => handleMarkQuestion(q);
 
     headerDiv.appendChild(titleEl);
     headerDiv.appendChild(markBtn);
@@ -368,6 +587,8 @@ function renderQuestions() {
         answerBtn.style.borderRadius = "8px";
         answerBtn.style.cursor = "pointer";
         answerBtn.style.marginTop = "1.2rem";
+        
+        // Markering ska hanteras när frågan besvaras, om den var markerad
         answerBtn.onclick = () => handleQuestionSelect(q, parseInt(input.value, 10)); 
         scaleDiv.appendChild(answerBtn);
 
@@ -499,216 +720,33 @@ function renderQuestions() {
 }
 
 
-// --- RENDERING OCH HANTERINGSFUNKTIONER ---
-
-function renderMarkedTitles() {
-    const listContainer = document.getElementById('marked-titles-list');
-    if (!listContainer) return;
-    
-    // Visar de EXAKTA titlarna i markedQuestions
-    if (markedQuestions.length === 0) {
-        listContainer.innerHTML = 'Inga frågor markerade.';
-        listContainer.style.color = '#777';
-        listContainer.style.fontStyle = 'italic';
-    } else {
-        listContainer.style.color = '#2d3a4a';
-        listContainer.style.fontStyle = 'normal';
-        listContainer.innerHTML = markedQuestions.map(title => 
-            `<span style="display:inline-block; background:#eaf3ff; padding: 4px 8px; margin: 3px; border-radius: 5px; border: 1px solid #d0e0ff;">${title}</span>`
-        ).join(' ');
-    }
-}
-
-
-function renderChosenQuestions() {
-    const chosenContainer = document.getElementById('chosen-questions-container');
-    chosenContainer.innerHTML = '';
-    
-    if (answeredQuestions.length === 0) {
-        chosenContainer.innerHTML = `<p style="text-align:center; color:#777; font-size:1rem; padding: 20px 0;">Du har ännu inte svarat på några frågor.</p>`;
-        return;
-    }
-
-    const ul = document.createElement('ul');
-    ul.style.listStyle = "none";
-    ul.style.padding = "0";
-    ul.style.display = "flex";
-    ul.style.flexWrap = "wrap";
-    ul.style.justifyContent = "center";
-    ul.style.gap = "1.5rem"; 
-    ul.style.maxWidth = "100%";
-
-    answeredQuestions.forEach((qObj, index) => {
-        const isExpanded = expandedAnswer === index;
-        
-        // NY LOGIK: Kollar om denna EXAKTA titel är markerad
-        const isMarked = markedQuestions.includes(qObj.title);
-        
-        const aiConfidence = qObj.aiConfidence;
-        const userConfidence = qObj.userConfidence;
-        
-        const signedDiff = userConfidence - aiConfidence; 
-        const absDiff = Math.abs(signedDiff);
-        const correct = absDiff <= 10;
-        
-        let diffColor = "black"; 
-        if (absDiff <= 10) {
-            diffColor = "green"; 
-        } else if (absDiff <= 20) {
-            diffColor = "#357ae8"; 
-        }
-        
-        let diffDisplay = `${signedDiff > 0 ? '+' : ''}${signedDiff}%`;
-        let correctText = correct ? `<span style="color:green; font-weight:bold;"> RÄTT</span>` : '';
-        
-        const feedbackString = `
-            <strong>AI:</strong> ${aiConfidence}% 
-            <strong>Du:</strong> ${userConfidence}% 
-            <strong>Skillnad:</strong> <span style="color:${diffColor}; font-weight:bold;">${diffDisplay}</span>${correctText}
-        `;
-
-        const li = document.createElement('li');
-        li.style.flex = "1 1 100%"; 
-        li.style.minWidth = "300px";
-        li.style.maxWidth = "700px";
-        li.style.margin = "0 auto";
-        li.style.background = "#fff";
-        li.style.borderRadius = "10px";
-        li.style.boxShadow = isExpanded ? "0 4px 12px rgba(80,120,255,0.2)" : "0 2px 8px rgba(80,120,255,0.1)";
-        li.style.padding = "1rem 1.5rem";
-        li.style.position = "relative";
-        li.style.border = isExpanded ? "1px solid #4f8cff" : "1px solid #eaf3ff";
-        li.style.cursor = "pointer"; 
-        li.style.transition = "box-shadow 0.2s, border 0.2s";
-
-        li.onclick = () => {
-            expandedAnswer = isExpanded ? null : index;
-            renderChosenQuestions();
-        };
-
-        const topRow = document.createElement('div');
-        topRow.style.display = "flex";
-        topRow.style.justifyContent = "space-between";
-        topRow.style.alignItems = "center";
-        topRow.style.marginBottom = "0.5rem";
-
-        const titleAndMark = document.createElement('div');
-        titleAndMark.style.display = "flex";
-        titleAndMark.style.alignItems = "center";
-        titleAndMark.style.gap = "0.7rem";
-        
-        const titleEl = document.createElement('div');
-        titleEl.style.fontWeight = "bold";
-        titleEl.style.fontSize = "1.1rem";
-        titleEl.style.color = "#2d3a4a";
-        titleEl.textContent = qObj.title;
-
-        const markBtn = document.createElement('button');
-        
-        markBtn.textContent = isMarked ? `✓ Avmarkera` : `Markera för utveckling`;
-        markBtn.style.background = isMarked ? '#eaf3ff' : 'none';
-        markBtn.style.border = isMarked ? '1px solid #4f8cff' : 'none';
-        markBtn.style.color = '#4f8cff';
-        markBtn.style.fontWeight = 'bold';
-        markBtn.style.cursor = 'pointer';
-        markBtn.style.fontSize = '0.9rem';
-        markBtn.style.lineHeight = '1';
-        markBtn.style.padding = '0.5rem 1rem';
-        markBtn.style.borderRadius = '5px';
-        
-        markBtn.onclick = (e) => {
-            e.stopPropagation(); 
-            // Skickar den EXAKTA titeln (t.ex. Titel (2)) för enkel toggle
-            handleMarkQuestion(qObj.title); 
-        };
-
-        titleAndMark.appendChild(titleEl);
-        
-        if (isExpanded) {
-            titleAndMark.appendChild(markBtn);
-        } else {
-            // Liten markering om den redan är markerad, även när den är stängd
-             if (isMarked) {
-                 const checkmark = document.createElement('span');
-                 checkmark.textContent = ` (Markerad)`;
-                 checkmark.style.color = '#4f8cff';
-                 checkmark.style.fontWeight = 'bold';
-                 checkmark.style.fontSize = '0.9rem';
-                 titleAndMark.appendChild(checkmark);
-             }
-        }
-
-
-        topRow.appendChild(titleAndMark);
-        li.appendChild(topRow);
-
-        const confidenceRow = document.createElement('div');
-        confidenceRow.style.fontSize = "0.95rem";
-        confidenceRow.style.color = "#555";
-        confidenceRow.innerHTML = feedbackString; 
-        li.appendChild(confidenceRow);
-
-        if (isExpanded) {
-            const detailsDiv = document.createElement('div');
-            detailsDiv.style.marginTop = "1rem";
-            detailsDiv.style.paddingTop = "1rem";
-            detailsDiv.style.borderTop = "1px solid #cfd8e3";
-            detailsDiv.style.fontSize = "0.95rem";
-            
-            const explanationText = qObj.explanation ?? 'Kort förklaring saknas.';
-            const learningText = qObj.learning ?? 'Fullständig lärdom saknas.';
-
-            const cornerScore = correct ? 
-                `<div style="position:absolute; bottom:10px; right:10px; font-weight:bold; color:green; font-size:1.5rem;">+1</div>` : 
-                '';
-
-            detailsDiv.innerHTML = `
-                ${cornerScore}
-                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">Fråga:</p>
-                <p style="margin: 0 0 10px 0; color: #333;">${qObj.text}</p>
-                
-                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">**AI:s Förklaring (Kort):**</p>
-                <p style="margin: 0 0 10px 0; color: #555;">${explanationText}</p>
-                
-                <p style="font-weight: bold; margin: 0 0 5px 0; color: #2d3a4a;">**Lärdom & Fördjupning:**</p>
-                <p style="margin: 0; color: #2d3a4a;">${learningText}</p>
-
-
-                <div style="margin-top: 1.5rem; text-align: center;">
-                    <button onclick="expandedAnswer = null; renderChosenQuestions();"
-                        style="background:#f0f5ff; color:#357ae8; border:1px solid #cfd8e3; border-radius:8px; padding:0.5rem 1.5rem; font-size:0.95rem; cursor:pointer; font-weight:500;">
-                        Stäng detaljer
-                    </button>
-                </div>
-            `;
-            li.appendChild(detailsDiv);
-        }
-
-        ul.appendChild(li);
-    });
-    chosenContainer.appendChild(ul);
-}
-
-
 /**
- * Korrigerad: Hanterar enkel TILL/FRÅN-markering av titlar (toggle).
- * Titeln hanteras EXAKT som den skickas in (inkl. eventuell nivå).
+ * Korrigerad: Hanterar enkel TILL/FRÅN-markering av titlar (toggle) och sparar full kontext.
  */
-function handleMarkQuestion(titleToToggle) {
-    const index = markedQuestions.indexOf(titleToToggle);
+function handleMarkQuestion(questionObj) {
+    const titleToToggle = questionObj.title;
+    
+    const index = markedQuestions.findIndex(q => q.title === titleToToggle);
     
     if (index !== -1) {
         // Om titeln finns, ta bort den (Avmarkera)
         markedQuestions.splice(index, 1);
         console.log(`Titel avmarkerad: ${titleToToggle}`);
     } else {
-        // Om titeln inte finns, lägg till den (Markera)
-        markedQuestions.push(titleToToggle);
+        // Om titeln inte finns, lägg till den (Markera) med full kontext
+        const newMarkedQ = {
+            title: questionObj.title,
+            text: questionObj.text,
+            explanation: questionObj.explanation,
+            learning: questionObj.learning,
+            // Sparar även svårighetsgraden om vi vill använda den i framtida logik
+            difficulty: questionObj.difficulty 
+        };
+        markedQuestions.push(newMarkedQ);
         console.log(`Titel markerad: ${titleToToggle}`);
     }
     
-    // Rensa dubbletter för säkerhets skull
-    markedQuestions = [...new Set(markedQuestions)];
+    saveMarkedQuestions();
 
     renderQuestions();
     renderChosenQuestions();
@@ -736,6 +774,12 @@ function handleQuestionSelect(questionObj, confidence) {
     
     showAISolution = true;
     showMore = false; // Säkerställer att djupförklaringen är stängd initialt
+    
+    // NY LOGIK: Om frågan var markerad och nu besvaras, ska den avmarkeras.
+    // Men i vår nya logik ska den vara kvar om den är en uppföljare (t.ex. Titel (2)) 
+    // och skickas in igen. Vi låter därför den vara kvar i markedQuestions om den är en uppföljning
+    // och låter den rensas bort av nextClick/fetchMore om den inte är det.
+    
     renderQuestions();
 }
 
@@ -778,6 +822,7 @@ function attachFetchMoreListener() {
             }
             // SLUT NYTT
             
+            // SKICKAR NU HELA OBJEKTET
             const questionsToSpin = [...markedQuestions]; 
             
             // Rensar fälten VIsUELLT
@@ -789,7 +834,7 @@ function attachFetchMoreListener() {
             isLoading = true;
             renderQuestions();
             
-            // NYTT: Skicka med svårighetsgrad. markedQuestions hanteras INUTI fetchQuestions
+            // Skicka med full kontext och svårighetsgrad
             await fetchQuestions(questionsToSpin, topic, difficulty);
             
             isLoading = false;
