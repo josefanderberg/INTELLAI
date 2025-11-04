@@ -8,6 +8,8 @@ let userConfidence = null;
 let totalScore = 0;
 let showMore = false;
 
+// --- API HÄMTNING ---
+
 async function fetchQuestions(spinQuestions = []) {
     isLoading = true;
     renderQuestions();
@@ -17,12 +19,13 @@ async function fetchQuestions(spinQuestions = []) {
         body: JSON.stringify({ previousAnswers: spinQuestions, batchSize: 10 })
     });
     const data = await res.json();
-    // Debug: logga vad som faktiskt kommer från API:t
     console.log("API response:", data);
     questions = data.questions || [];
     currentIndex = 0;
     isLoading = false;
 }
+
+// --- RENDERING AV AKTUELL FRÅGA ---
 
 function renderQuestions() {
     const container = document.getElementById('questions-container');
@@ -35,6 +38,8 @@ function renderQuestions() {
                 <div style="color:#357ae8; font-size:1.15rem;">Hämtar 10 nya AI-frågor...</div>
             </div>
         `;
+        renderChosenQuestions();
+        attachFetchMoreListener();
         return;
     }
 
@@ -47,23 +52,31 @@ function renderQuestions() {
 
     const questionsLeft = questions.length - currentIndex;
     const counterDiv = document.createElement('div');
-    counterDiv.style.textAlign = "center";
-    counterDiv.style.marginBottom = "1rem";
+    
+    // Poängvisning och Frågor kvar (Poäng nu i svart)
+    counterDiv.style.display = "flex";
+    counterDiv.style.justifyContent = "space-between";
+    counterDiv.style.padding = "0 10px";
+    counterDiv.style.maxWidth = "500px";
+    counterDiv.style.margin = "0 auto 1rem auto";
     counterDiv.style.fontSize = "1.1rem";
     counterDiv.style.color = "#357ae8";
-    counterDiv.innerHTML = `Frågor kvar: <span style="font-weight:bold">${questionsLeft}</span>`;
+
+    counterDiv.innerHTML = `
+        <div style="font-weight:bold; color:black;">Poäng: ${totalScore}</div>
+        <div>Frågor kvar: <span style="font-weight:bold">${questionsLeft}</span></div>
+    `;
     container.appendChild(counterDiv);
 
-    // Visa EN fråga åt gången
     const q = questions[currentIndex];
-
-    // Fallback om q saknar egenskaper
     const title = q?.title ?? "Fråga";
     const text = q?.text ?? "Ingen frågetext";
     const difficulty = typeof q?.difficulty === "number" ? q.difficulty : 1;
     const aiAnswer = ["Ja", "Nej"].includes(q?.aiAnswer) ? q.aiAnswer : "Ja";
     const aiConfidence = typeof q?.aiConfidence === "number" ? q.aiConfidence : 50;
     const explanation = q?.explanation ?? "Ingen förklaring tillgänglig.";
+    const counterArgument = q?.counterArgument ?? "Motargument saknas.";
+    const ultimateSummary = q?.ultimateSummary ?? "Sammanfattning saknas.";
 
     const questionDiv = document.createElement('div');
     questionDiv.className = "single-question";
@@ -74,14 +87,42 @@ function renderQuestions() {
     questionDiv.style.background = "#f7faff";
     questionDiv.style.boxShadow = "0 2px 8px rgba(80,120,255,0.07)";
 
-    // Titel
+    // Titel och Markera
+    const headerDiv = document.createElement('div');
+    headerDiv.style.display = "flex";
+    headerDiv.style.justifyContent = "space-between";
+    headerDiv.style.alignItems = "center";
+    
     const titleEl = document.createElement('h3');
     titleEl.textContent = title;
     titleEl.style.color = "#2d3a4a";
-    titleEl.style.marginBottom = "0.7rem";
-    questionDiv.appendChild(titleEl);
+    titleEl.style.marginBottom = "0";
+    titleEl.style.marginTop = "0";
+    
+    const markBtn = document.createElement('button');
+    const isMarked = markedQuestions.includes(title);
+    
+    // NYTT: Add+ knapp för aktuell fråga (Visar checkmark när markerad)
+    markBtn.textContent = isMarked ? '✓' : '+ Add'; // Checkmark symbol
+    markBtn.style.background = 'none';
+    markBtn.style.border = 'none';
+    markBtn.style.color = '#4f8cff';
+    markBtn.style.fontWeight = 'bold';
+    markBtn.style.cursor = 'pointer';
+    markBtn.style.fontSize = isMarked ? '1.5rem' : '1rem'; // Större checkmark
+    markBtn.style.lineHeight = '1';
+    markBtn.style.padding = isMarked ? '0 0.5rem' : '0.5rem 1rem';
+    markBtn.style.borderRadius = '5px';
+    if (isMarked) {
+         markBtn.style.border = '1px solid #4f8cff';
+    }
+    markBtn.onclick = () => handleMarkQuestion(title);
 
-    // Svårighetsgrad som prickar
+    headerDiv.appendChild(titleEl);
+    headerDiv.appendChild(markBtn);
+    questionDiv.appendChild(headerDiv);
+
+    // Svårighetsgrad
     const diffEl = document.createElement('div');
     diffEl.style.display = "flex";
     diffEl.style.gap = "0.2rem";
@@ -107,7 +148,7 @@ function renderQuestions() {
 
     // Svarsskala eller AI-svar + Next
     if (!showAISolution) {
-        // Skala 0-100 med Nej/Ja labels
+        // ... (Slider logik oförändrad) ...
         const scaleDiv = document.createElement('div');
         scaleDiv.style.display = "flex";
         scaleDiv.style.flexDirection = "column";
@@ -125,7 +166,6 @@ function renderQuestions() {
         };
         scaleDiv.appendChild(input);
 
-        // Labels under slidern
         const labelRow = document.createElement('div');
         labelRow.style.display = "flex";
         labelRow.style.justifyContent = "space-between";
@@ -141,7 +181,6 @@ function renderQuestions() {
         valueSpan.style.color = "#2d3a4a";
         scaleDiv.appendChild(valueSpan);
 
-        // Svara-knapp
         const answerBtn = document.createElement('button');
         answerBtn.textContent = "Svara";
         answerBtn.className = "answer-btn";
@@ -165,19 +204,37 @@ function renderQuestions() {
         aiDiv.style.padding = "0.7rem";
         aiDiv.style.borderRadius = "8px";
         aiDiv.style.fontSize = "1.02rem";
+        aiDiv.style.textAlign = "left";
 
-        // Färg på AI-procent
+        const diff = Math.abs(aiConfidence - userConfidence);
+        let scoreText = "";
+        if (diff <= 10) {
+            scoreText = `<span style="color:green; font-weight:bold;">+1 Poäng</span>`;
+        }
+
         let aiColor = "#357ae8";
         if (aiConfidence >= 80) aiColor = "green";
         else if (aiConfidence <= 20) aiColor = "red";
-
-        aiDiv.innerHTML = `<strong>AI:s svar:</strong> ${aiAnswer} <span style="color:${aiColor};">${aiConfidence}%</span><br>
+        
+        // Poängvisning längst till höger och förklaring
+        aiDiv.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                    <strong>AI:s svar:</strong> ${aiAnswer} <span style="color:${aiColor};">${aiConfidence}%</span>
+                </div>
+                <div>
+                    ${scoreText}
+                </div>
+            </div>
             <strong>Din säkerhet:</strong> ${userConfidence}%<br>
             <strong>Förklaring:</strong> ${explanation}`;
-
-        // Läs mer-knapp
+        
+        // Läs mer-knapp och detaljer (Toggle-logik implementerad)
+        const moreBtnContainer = document.createElement('div');
+        moreBtnContainer.style.marginTop = "1.1rem";
+        
         const moreBtn = document.createElement('button');
-        moreBtn.textContent = showMore ? "Stäng" : "Läs mer";
+        moreBtn.textContent = showMore ? "Stäng detaljer" : "Läs mer (Detaljer)";
         moreBtn.className = "answer-btn";
         moreBtn.style.background = "#eaeaea";
         moreBtn.style.color = "#357ae8";
@@ -186,45 +243,37 @@ function renderQuestions() {
         moreBtn.style.border = "none";
         moreBtn.style.borderRadius = "8px";
         moreBtn.style.cursor = "pointer";
-        moreBtn.style.marginTop = "1.1rem";
+        moreBtn.style.display = "block";
+        moreBtn.style.width = "fit-content";
         moreBtn.onclick = () => {
-            showMore = !showMore;
+            showMore = !showMore; // Toggle showMore
             renderQuestions();
         };
-        aiDiv.appendChild(moreBtn);
+        moreBtnContainer.appendChild(moreBtn);
+        aiDiv.appendChild(moreBtnContainer);
 
         if (showMore) {
-            aiDiv.innerHTML += `<div style="margin-top:1.2rem;">
+            aiDiv.innerHTML += `<div style="margin-top:1.2rem; text-align:left;">
+                <hr style="border: 0; border-top: 1px solid #cfd8e3; margin: 10px 0;">
                 <strong>Motargument:</strong><br>
-                <span style="color:#d32f2f;">${q.counterArgument ?? "Motargument saknas."}</span>
+                <span style="color:#d32f2f; font-size:0.95rem;">${counterArgument}</span>
                 <br><br>
                 <strong>Ultimat sammanfattning:</strong><br>
-                <span style="color:#2d3a4a;">${q.ultimateSummary ?? "Sammanfattning saknas."}</span>
+                <span style="color:#2d3a4a; font-size:0.95rem;">${ultimateSummary}</span>
             </div>`;
         }
 
-        // Poängräkning
-        const diff = Math.abs(aiConfidence - userConfidence);
-        let scoreText = "";
-        if (diff <= 10) {
-            scoreText = `<span style="color:green; font-weight:bold;">Du fick 1 poäng!</span>`;
-        } else {
-            scoreText = `<span style="color:#357ae8;">Du fick 0 poäng.</span>`;
-        }
-        aiDiv.innerHTML += `<br>${scoreText}<br>Totalt: <span style="font-weight:bold;">${totalScore}</span>`;
-
         questionDiv.appendChild(aiDiv);
 
-        // Next-knapp
         const nextBtnContainer = document.createElement('div');
         nextBtnContainer.style.display = "flex";
         nextBtnContainer.style.justifyContent = "center";
         nextBtnContainer.style.marginTop = "1.2rem";
         const nextBtn = document.createElement('button');
-        nextBtn.textContent = "Next";
+        nextBtn.textContent = "Nästa fråga";
         nextBtn.className = "next-btn";
-        nextBtn.style.background = "#eaeaea";
-        nextBtn.style.color = "#357ae8";
+        nextBtn.style.background = "#4f8cff";
+        nextBtn.style.color = "#fff";
         nextBtn.style.padding = "0.7rem 2rem";
         nextBtn.style.fontSize = "1.05rem";
         nextBtn.style.border = "none";
@@ -241,6 +290,8 @@ function renderQuestions() {
     attachFetchMoreListener();
 }
 
+// --- RENDERING AV VALDA FRÅGOR (oförändrad) ---
+
 function renderChosenQuestions() {
     const chosenContainer = document.getElementById('chosen-questions-container');
     chosenContainer.innerHTML = '';
@@ -252,101 +303,68 @@ function renderChosenQuestions() {
     ul.style.display = "flex";
     ul.style.flexWrap = "wrap";
     ul.style.justifyContent = "center";
-    ul.style.gap = "0.7rem";
+    ul.style.gap = "1rem";
+    
     answeredQuestions.forEach(qObj => {
-        // Card container
         const li = document.createElement('li');
-        li.style.perspective = "700px";
-        li.style.width = "320px";
-        li.style.height = "170px";
-        li.style.margin = "0.5rem";
+        li.style.width = "300px";
+        li.style.background = "#fff";
+        li.style.borderRadius = "10px";
+        li.style.boxShadow = "0 2px 8px rgba(80,120,255,0.1)";
+        li.style.padding = "1rem";
         li.style.position = "relative";
+        li.style.border = "1px solid #eaf3ff";
 
-        // Card element
-        const card = document.createElement('div');
-        card.className = "flip-card";
-        card.style.width = "100%";
-        card.style.height = "100%";
-        card.style.position = "absolute";
-        card.style.transition = "transform 0.5s";
-        card.style.transformStyle = "preserve-3d";
-        card.style.cursor = "pointer";
-
-        // Front
-        const front = document.createElement('div');
-        front.className = "flip-card-front";
-        front.style.background = "#f7faff";
-        front.style.borderRadius = "10px";
-        front.style.boxShadow = "0 2px 8px rgba(80,120,255,0.07)";
-        front.style.padding = "1.2rem";
-        front.style.position = "absolute";
-        front.style.width = "100%";
-        front.style.height = "100%";
-        front.style.backfaceVisibility = "hidden";
-        front.style.display = "flex";
-        front.style.flexDirection = "column";
-        front.style.justifyContent = "center";
-        front.style.alignItems = "center";
-        front.innerHTML = `<div style="font-weight:bold; font-size:1.1rem; color:#2d3a4a; margin-bottom:0.7rem;">${qObj.title}</div>
-            <div style="font-size:1.02rem; color:#357ae8;">Ditt svar: ${qObj.answer}</div>`;
-
-        // Back
-        const back = document.createElement('div');
-        back.className = "flip-card-back";
-        back.style.background = "#eaf3ff";
-        back.style.borderRadius = "10px";
-        back.style.boxShadow = "0 2px 8px rgba(80,120,255,0.07)";
-        back.style.padding = "1.2rem";
-        back.style.position = "absolute";
-        back.style.width = "100%";
-        back.style.height = "100%";
-        back.style.backfaceVisibility = "hidden";
-        back.style.transform = "rotateY(180deg)";
-        back.style.display = "flex";
-        back.style.flexDirection = "column";
-        back.style.justifyContent = "center";
-        back.style.alignItems = "center";
-
-        // Färg på AI-procent
-        let aiColor = "#357ae8";
-        if (typeof qObj.aiConfidence === "number" && qObj.aiConfidence >= 80) aiColor = "green";
-        else if (typeof qObj.aiConfidence === "number" && qObj.aiConfidence <= 20) aiColor = "red";
-
-        back.innerHTML = `<div style="font-weight:bold; font-size:1.1rem; color:#2d3a4a; margin-bottom:0.7rem;">
-            AI:s svar: ${["Ja","Nej"].includes(qObj.aiAnswer) ? qObj.aiAnswer : "Ja"} 
-            <span style="color:${aiColor};">(${typeof qObj.aiConfidence === "number" ? qObj.aiConfidence : 50}%)</span>
-            </div>
-            <div style="font-size:1.02rem; color:#357ae8; margin-bottom:0.7rem;">${qObj.explanation ?? "Ingen förklaring tillgänglig."}</div>
-            <button class="answer-btn" style="background:#eaeaea; color:#357ae8; padding:0.5rem 1.2rem; font-size:1rem; border:none; border-radius:8px; cursor:pointer; margin-top:0.7rem;" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'block' ? 'none' : 'block';">Läs mer</button>
-            <div style="display:none; margin-top:1.1rem;">
-                <strong>Motargument:</strong><br>
-                <span style="color:#d32f2f;">${qObj.counterArgument ?? "Motargument saknas."}</span>
-                <br><br>
-                <strong>Ultimat sammanfattning:</strong><br>
-                <span style="color:#2d3a4a;">${qObj.ultimateSummary ?? "Sammanfattning saknas."}</span>
-            </div>
-        `;
-
-        // Flip logic
-        let flipped = false;
-        card.onclick = () => {
-            flipped = !flipped;
-            card.style.transform = flipped ? "rotateY(180deg)" : "rotateY(0deg)";
+        const isMarked = markedQuestions.includes(qObj.title);
+        
+        // Stjärna/Markeringsknapp i övre högra hörnet (Ljusblå)
+        const starBtn = document.createElement('button');
+        starBtn.textContent = isMarked ? '★' : '☆';
+        starBtn.style.position = 'absolute';
+        starBtn.style.top = '10px';
+        starBtn.style.right = '10px';
+        starBtn.style.background = 'none';
+        starBtn.style.border = 'none';
+        starBtn.style.color = isMarked ? '#4f8cff' : '#cfd8e3'; // Ljusblå markerad, ljusgrå omarkerad
+        starBtn.style.fontSize = '1.5rem';
+        starBtn.style.cursor = 'pointer';
+        starBtn.onclick = (e) => {
+            e.stopPropagation();
+            handleMarkQuestion(qObj.title);
         };
+        li.appendChild(starBtn);
 
-        card.appendChild(front);
-        card.appendChild(back);
+        // Titel
+        const titleEl = document.createElement('div');
+        titleEl.style.fontWeight = "bold";
+        titleEl.style.fontSize = "1.1rem";
+        titleEl.style.color = "#2d3a4a";
+        titleEl.style.marginBottom = "0.5rem";
+        titleEl.textContent = qObj.title;
+        li.appendChild(titleEl);
 
-        // Markering
-        if (markedQuestions.includes(qObj.title)) {
-            card.style.border = "2px solid #357ae8";
-        }
+        // Frågetext (förkortad)
+        const textSnippet = qObj.text ? (qObj.text.substring(0, 75) + (qObj.text.length > 75 ? '...' : '')) : 'Ingen text';
+        const textEl = document.createElement('div');
+        textEl.style.fontSize = "0.95rem";
+        textEl.style.color = "#555";
+        textEl.style.marginBottom = "1rem";
+        textEl.textContent = textSnippet;
+        li.appendChild(textEl);
 
-        li.appendChild(card);
+        // Ditt svar
+        const answerEl = document.createElement('div');
+        answerEl.style.fontSize = "1rem";
+        answerEl.style.color = "#357ae8";
+        answerEl.innerHTML = `<strong>Ditt svar:</strong> ${qObj.userConfidence}%`;
+        li.appendChild(answerEl);
+
         ul.appendChild(li);
     });
     chosenContainer.appendChild(ul);
 }
+
+// --- MARKERING & HANTERING (oförändrad) ---
 
 function handleMarkQuestion(title) {
     if (markedQuestions.includes(title)) {
@@ -354,22 +372,23 @@ function handleMarkQuestion(title) {
     } else {
         markedQuestions.push(title);
     }
+    renderQuestions();
     renderChosenQuestions();
 }
 
 function handleQuestionSelect(questionObj, confidence) {
     userConfidence = confidence;
-    // Poängräkning
     const aiConfidence = typeof questionObj.aiConfidence === "number" ? questionObj.aiConfidence : 50;
     const diff = Math.abs(aiConfidence - confidence);
     if (diff <= 10) {
         totalScore += 1;
     }
-    answeredQuestions.unshift({ ...questionObj, userConfidence: confidence });
-    // Markera direkt
-    if (!markedQuestions.includes(questionObj.title)) {
-        markedQuestions.push(questionObj.title);
-    }
+    
+    answeredQuestions.unshift({ 
+        ...questionObj, 
+        userConfidence: confidence,
+    });
+    
     showAISolution = true;
     renderQuestions();
 }
@@ -377,6 +396,7 @@ function handleQuestionSelect(questionObj, confidence) {
 function handleNextClick() {
     showAISolution = false;
     userConfidence = null;
+    showMore = false;
     currentIndex += 1;
     renderQuestions();
 }
@@ -408,6 +428,9 @@ function attachFetchMoreListener() {
 function unmarkAllQuestions() {
     markedQuestions = [];
     renderChosenQuestions();
+    if (questions.length > 0 && currentIndex < questions.length) {
+        renderQuestions();
+    }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -417,8 +440,3 @@ window.addEventListener('DOMContentLoaded', () => {
         unmarkBtn.onclick = unmarkAllQuestions;
     }
 });
-
-
-
-
-
