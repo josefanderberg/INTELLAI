@@ -1,9 +1,9 @@
-// Fil: ./main.js (UPPDATERAD FÖR "explanation" OCH "learning" – ingen counterArgument/ultimateSummary)
+// Fil: ./main.js (KORRIGERAD LOGIK FÖR MARKERING, SVÅRIGHETSGRAD OCH HÄMTNING)
 
 let questions = [];
 let currentIndex = 0;
 let answeredQuestions = [];
-let markedQuestions = [];
+let markedQuestions = []; // Innehåller EXAKTA titlar, t.ex. "Kulturens syfte (2)"
 let isLoading = false;
 let showAISolution = false;
 let userConfidence = null; 
@@ -17,25 +17,25 @@ const STORAGE_KEY_ANSWERS = 'answeredQuestions';
 const STORAGE_KEY_SCORE = 'totalScore';
 
 // --- API HÄMTNING ---
-async function fetchQuestions(spinQuestions = [], optionalTopic = null) {
+
+// NY SIGNATUR: Lägg till optionalDifficulty
+async function fetchQuestions(spinQuestions = [], optionalTopic = null, optionalDifficulty = null) {
     isLoading = true;
     renderQuestions();
     
-    let promptList = spinQuestions;
-    if (optionalTopic && optionalTopic.trim().length > 0) {
-        promptList.unshift(`Ämne: ${optionalTopic.trim()}`);
-    }
+    // promptList används inte längre som tidigare, vi skickar fälten direkt
     
-    if (promptList.length === 0) {
-        promptList.push("Diverse intellektuella teman");
-    }
-
     try {
         const res = await fetch('http://localhost:3000/api/questions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            // Skickar markerade frågor till backend
-            body: JSON.stringify({ previousAnswers: promptList, batchSize: 10 }) 
+            // NYTT: Skickar alla fälten till servern
+            body: JSON.stringify({ 
+                previousAnswers: spinQuestions, 
+                optionalTopic: optionalTopic, 
+                optionalDifficulty: optionalDifficulty, 
+                batchSize: 10 
+            }) 
         });
 
         if (!res.ok) {
@@ -45,6 +45,19 @@ async function fetchQuestions(spinQuestions = [], optionalTopic = null) {
         const data = await res.json();
         
         questions = data.questions && Array.isArray(data.questions) ? data.questions : [];
+        
+        // KORRIGERAD LOGIK: Behåll de markerade titlarna genom att ersätta dem
+        // med de nya uppföljningsfrågorna (om sådana finns i den nya batchen)
+        markedQuestions = []; 
+        
+        // Leta efter nya frågor som är uppföljningar (har en nivå i titeln)
+        const newFollowUps = questions
+            .filter(q => q.title.match(/\(\d+\)$/))
+            .map(q => q.title);
+            
+        markedQuestions.push(...newFollowUps);
+
+
     } catch (error) {
         console.error("Kunde inte hämta frågor från API:", error);
         questions = []; // Töm frågor vid fel
@@ -52,6 +65,11 @@ async function fetchQuestions(spinQuestions = [], optionalTopic = null) {
     
     currentIndex = 0;
     isLoading = false;
+    
+    // Nya frågor har hämtats, vi återställer interaktionsläget
+    showAISolution = false;
+    showMore = false;
+    userConfidence = null;
     
     saveQuestionsToLocalStorage();
 }
@@ -103,6 +121,13 @@ function clearAllAnswers() {
     renderChosenQuestions(); 
 }
 
+function unmarkAllQuestions() {
+    markedQuestions = [];
+    renderChosenQuestions();
+    renderQuestions();
+    renderMarkedTitles(); 
+}
+
 
 // --- RENDERING AV AKTUELL FRÅGA ---
 
@@ -121,8 +146,7 @@ function renderQuestions() {
         renderMarkedTitles();
         attachFetchMoreListener();
         attachClearAllListener(); 
-        attachDeepenQuestionListeners(); 
-        return;
+        return; 
     }
 
     if (questions.length === 0 || currentIndex >= questions.length) {
@@ -131,12 +155,9 @@ function renderQuestions() {
         renderMarkedTitles();
         attachFetchMoreListener();
         attachClearAllListener(); 
-        attachDeepenQuestionListeners(); 
-        return;
+        return; 
     }
     
-    // --- START: Hela frågekortet ---
-
     // Poäng & Frågor Kvar
     const questionsLeft = questions.length - currentIndex;
     const counterDiv = document.createElement('div');
@@ -162,7 +183,6 @@ function renderQuestions() {
     const aiAnswer = ["Ja", "Nej"].includes(q?.aiAnswer) ? q.aiAnswer : "Ja";
     const aiConfidence = typeof q?.aiConfidence === "number" ? q.aiConfidence : 50;
     
-    // De två nya/återinförda fälten
     const explanation = q?.explanation ?? "Ingen kort förklaring.";
     const learning = q?.learning ?? "Ingen fullständig lärdom tillgänglig."; 
 
@@ -187,22 +207,23 @@ function renderQuestions() {
     titleEl.style.marginBottom = "0";
     titleEl.style.marginTop = "0";
     
-    const markBtn = document.createElement('button');
+    // NY LOGIK: Kollar om titeln EXAKT finns i markedQuestions
     const isMarked = markedQuestions.includes(title);
+
+    const markBtn = document.createElement('button');
     
-    markBtn.textContent = isMarked ? '✓' : '+ Add';
+    markBtn.textContent = isMarked ? '✓ Avmarkera' : '+ Lägg till';
     markBtn.style.background = 'none';
-    markBtn.style.border = 'none';
+    markBtn.style.border = isMarked ? '1px solid #4f8cff' : 'none';
     markBtn.style.color = '#4f8cff';
     markBtn.style.fontWeight = 'bold';
     markBtn.style.cursor = 'pointer';
-    markBtn.style.fontSize = isMarked ? '1.5rem' : '1rem';
+    markBtn.style.fontSize = '1rem';
     markBtn.style.lineHeight = '1';
-    markBtn.style.padding = isMarked ? '0 0.5rem' : '0.5rem 1rem';
+    markBtn.style.padding = '0.5rem 1rem';
     markBtn.style.borderRadius = '5px';
-    if (isMarked) {
-         markBtn.style.border = '1px solid #4f8cff';
-    }
+    
+    // Skicka den EXAKTA titeln (inkl. eventuellt (N)) till toggle-funktionen
     markBtn.onclick = () => handleMarkQuestion(title);
 
     headerDiv.appendChild(titleEl);
@@ -375,7 +396,7 @@ function renderQuestions() {
 
 
         const aiDiv = document.createElement('div');
-        aiDiv.className = "ai-response-details"; // Klass för enkel åtkomst
+        aiDiv.className = "ai-response-details";
         aiDiv.style.marginTop = "1.2rem";
         aiDiv.style.background = "#eaf3ff";
         aiDiv.style.padding = "0.7rem";
@@ -388,12 +409,11 @@ function renderQuestions() {
         staticContent.innerHTML = `
             <div style="font-weight:bold; margin-bottom: 0.5rem;">${feedbackString}</div>
             <strong>AI:s svar:</strong> ${aiAnswer} <br>
-            <strong>Förklaring:</strong> ${explanation}`; // ANVÄNDER EXPLANATION HÄR
+            <strong>Förklaring:</strong> ${explanation}`;
         aiDiv.appendChild(staticContent);
         
         // --- LOGIK FÖR VISA MER (LEARNING) ---
         
-        // Containern för den utökade fördjupningen
         const deepExplanationContainer = document.createElement('div');
         deepExplanationContainer.className = 'deep-explanation-container';
         aiDiv.appendChild(deepExplanationContainer);
@@ -450,7 +470,7 @@ function renderQuestions() {
 
         questionDiv.appendChild(aiDiv);
         
-        // Next-knapp logiken (oförändrad)
+        // Next-knapp logiken
         const nextBtnContainer = document.createElement('div');
         nextBtnContainer.style.display = "flex";
         nextBtnContainer.style.justifyContent = "center";
@@ -476,7 +496,6 @@ function renderQuestions() {
     renderMarkedTitles();
     attachFetchMoreListener();
     attachClearAllListener();
-    attachDeepenQuestionListeners(); 
 }
 
 
@@ -486,6 +505,7 @@ function renderMarkedTitles() {
     const listContainer = document.getElementById('marked-titles-list');
     if (!listContainer) return;
     
+    // Visar de EXAKTA titlarna i markedQuestions
     if (markedQuestions.length === 0) {
         listContainer.innerHTML = 'Inga frågor markerade.';
         listContainer.style.color = '#777';
@@ -520,6 +540,8 @@ function renderChosenQuestions() {
 
     answeredQuestions.forEach((qObj, index) => {
         const isExpanded = expandedAnswer === index;
+        
+        // NY LOGIK: Kollar om denna EXAKTA titel är markerad
         const isMarked = markedQuestions.includes(qObj.title);
         
         const aiConfidence = qObj.aiConfidence;
@@ -582,26 +604,40 @@ function renderChosenQuestions() {
         titleEl.textContent = qObj.title;
 
         const markBtn = document.createElement('button');
-        markBtn.textContent = isMarked ? '✓' : '+ Add';
-        markBtn.style.background = 'none';
-        markBtn.style.border = 'none';
+        
+        markBtn.textContent = isMarked ? `✓ Avmarkera` : `Markera för utveckling`;
+        markBtn.style.background = isMarked ? '#eaf3ff' : 'none';
+        markBtn.style.border = isMarked ? '1px solid #4f8cff' : 'none';
         markBtn.style.color = '#4f8cff';
         markBtn.style.fontWeight = 'bold';
         markBtn.style.cursor = 'pointer';
-        markBtn.style.fontSize = isMarked ? '1.5rem' : '1rem';
+        markBtn.style.fontSize = '0.9rem';
         markBtn.style.lineHeight = '1';
-        markBtn.style.padding = isMarked ? '0 0.5rem' : '0.5rem 1rem';
+        markBtn.style.padding = '0.5rem 1rem';
         markBtn.style.borderRadius = '5px';
-        if (isMarked) {
-             markBtn.style.border = '1px solid #4f8cff';
-        }
+        
         markBtn.onclick = (e) => {
             e.stopPropagation(); 
-            handleMarkQuestion(qObj.title);
+            // Skickar den EXAKTA titeln (t.ex. Titel (2)) för enkel toggle
+            handleMarkQuestion(qObj.title); 
         };
 
         titleAndMark.appendChild(titleEl);
-        titleAndMark.appendChild(markBtn);
+        
+        if (isExpanded) {
+            titleAndMark.appendChild(markBtn);
+        } else {
+            // Liten markering om den redan är markerad, även när den är stängd
+             if (isMarked) {
+                 const checkmark = document.createElement('span');
+                 checkmark.textContent = ` (Markerad)`;
+                 checkmark.style.color = '#4f8cff';
+                 checkmark.style.fontWeight = 'bold';
+                 checkmark.style.fontSize = '0.9rem';
+                 titleAndMark.appendChild(checkmark);
+             }
+        }
+
 
         topRow.appendChild(titleAndMark);
         li.appendChild(topRow);
@@ -619,10 +655,8 @@ function renderChosenQuestions() {
             detailsDiv.style.borderTop = "1px solid #cfd8e3";
             detailsDiv.style.fontSize = "0.95rem";
             
-            // ANVÄND 'explanation' och 'learning' för expanderad vy
             const explanationText = qObj.explanation ?? 'Kort förklaring saknas.';
             const learningText = qObj.learning ?? 'Fullständig lärdom saknas.';
-            const newDifficulty = Math.min(10, qObj.difficulty + 2);
 
             const cornerScore = correct ? 
                 `<div style="position:absolute; bottom:10px; right:10px; font-weight:bold; color:green; font-size:1.5rem;">+1</div>` : 
@@ -641,13 +675,9 @@ function renderChosenQuestions() {
 
 
                 <div style="margin-top: 1.5rem; text-align: center;">
-                    <button class="deepen-btn" 
-                        data-index="${index}"
-                        data-title="${qObj.title}"
-                        data-text="${qObj.text}"
-                        data-difficulty="${qObj.difficulty}"
-                        style="background:#f0f5ff; color:#357ae8; border:1px solid #357ae8; border-radius:8px; padding:0.5rem 1.5rem; font-size:0.95rem; cursor:pointer; font-weight:500;">
-                        Utveckla fråga (+${newDifficulty})
+                    <button onclick="expandedAnswer = null; renderChosenQuestions();"
+                        style="background:#f0f5ff; color:#357ae8; border:1px solid #cfd8e3; border-radius:8px; padding:0.5rem 1.5rem; font-size:0.95rem; cursor:pointer; font-weight:500;">
+                        Stäng detaljer
                     </button>
                 </div>
             `;
@@ -657,18 +687,29 @@ function renderChosenQuestions() {
         ul.appendChild(li);
     });
     chosenContainer.appendChild(ul);
-    
-    // NYTT: Koppla lyssnare efter att elementen har renderats
-    attachDeepenQuestionListeners();
 }
 
 
-function handleMarkQuestion(title) {
-    if (markedQuestions.includes(title)) {
-        markedQuestions = markedQuestions.filter(x => x !== title);
+/**
+ * Korrigerad: Hanterar enkel TILL/FRÅN-markering av titlar (toggle).
+ * Titeln hanteras EXAKT som den skickas in (inkl. eventuell nivå).
+ */
+function handleMarkQuestion(titleToToggle) {
+    const index = markedQuestions.indexOf(titleToToggle);
+    
+    if (index !== -1) {
+        // Om titeln finns, ta bort den (Avmarkera)
+        markedQuestions.splice(index, 1);
+        console.log(`Titel avmarkerad: ${titleToToggle}`);
     } else {
-        markedQuestions.push(title);
+        // Om titeln inte finns, lägg till den (Markera)
+        markedQuestions.push(titleToToggle);
+        console.log(`Titel markerad: ${titleToToggle}`);
     }
+    
+    // Rensa dubbletter för säkerhets skull
+    markedQuestions = [...new Set(markedQuestions)];
+
     renderQuestions();
     renderChosenQuestions();
     renderMarkedTitles();
@@ -688,7 +729,7 @@ function handleQuestionSelect(questionObj, confidence) {
         ...questionObj, 
         userConfidence: confidence,
         explanation: questionObj.explanation, 
-        learning: questionObj.learning, // NYTT FÄLT
+        learning: questionObj.learning, 
     });
     
     saveAnswersAndScore();
@@ -709,8 +750,16 @@ function handleNextClick() {
     renderQuestions();
 }
 
+// FIX: Återställ de temporära visningslägena vid initiering
 async function initQuestions() {
     loadQuestionsFromLocalStorage(); 
+    
+    // VIKTIGT: Återställer visningsläget när sidan laddas om
+    showAISolution = false; 
+    userConfidence = null; 
+    showMore = false;
+    expandedAnswer = null;
+    
     renderQuestions(); 
     renderChosenQuestions();
 }
@@ -721,14 +770,27 @@ function attachFetchMoreListener() {
         fetchBtn.onclick = async () => {
             const topic = document.getElementById('topic-input')?.value || '';
             
+            // NYTT: Hämta svårighetsgraden
+            const difficultyInput = document.getElementById('difficulty-input')?.value;
+            let difficulty = null;
+            if (difficultyInput && !isNaN(parseInt(difficultyInput, 10)) && parseInt(difficultyInput, 10) >= 1 && parseInt(difficultyInput, 10) <= 10) {
+                difficulty = parseInt(difficultyInput, 10);
+            }
+            // SLUT NYTT
+            
             const questionsToSpin = [...markedQuestions]; 
-            markedQuestions = []; 
-            document.getElementById('topic-input').value = ''; 
+            
+            // Rensar fälten VIsUELLT
+            const topicInput = document.getElementById('topic-input');
+            if (topicInput) topicInput.value = ''; 
+            const diffInput = document.getElementById('difficulty-input');
+            if (diffInput) diffInput.value = '';
 
             isLoading = true;
             renderQuestions();
             
-            await fetchQuestions(questionsToSpin, topic);
+            // NYTT: Skicka med svårighetsgrad. markedQuestions hanteras INUTI fetchQuestions
+            await fetchQuestions(questionsToSpin, topic, difficulty);
             
             isLoading = false;
             renderQuestions();
@@ -749,74 +811,7 @@ function attachClearAllListener() {
 }
 
 
-function unmarkAllQuestions() {
-    markedQuestions = [];
-    renderChosenQuestions();
-    renderQuestions();
-    renderMarkedTitles(); 
-}
-
-// --- FUNKTIONER FÖR VIDAREUTVECKLING (oförändrade) ---
-
-async function handleDeepenQuestion(originalQuestion) {
-    if (isLoading) return;
-    
-    isLoading = true;
-    renderQuestions(); // Visa laddningsindikator
-
-    try {
-        // Observera: Den här funktionen använder inte 'learning' eller 'explanation' vid POST till /api/deepen, 
-        // men det är okej eftersom backend-logiken för /deepen troligen bara behöver de tre basfälten.
-        const res = await fetch('http://localhost:3000/api/deepen', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(originalQuestion) // Skicka hela frågan
-        });
-
-        if (!res.ok) {
-            throw new Error(`HTTP error! status: ${res.status}`);
-        }
-        
-        const data = await res.json();
-        
-        if (data.question) {
-            // Lägg till den nya, fördjupade frågan i kön av obesvarade frågor
-            questions.unshift(data.question); 
-            currentIndex = 0; // Se till att vi börjar visa den nya frågan
-            saveQuestionsToLocalStorage();
-            // Stäng den expanderade vyn i listan
-            expandedAnswer = null; 
-        } else {
-            console.error("Fel: Inget frågeobjekt returnerades från '/deepen'.");
-        }
-        
-    } catch (error) {
-        console.error("Kunde inte vidareutveckla frågan:", error);
-    }
-    
-    isLoading = false;
-    renderQuestions();
-}
-
-function attachDeepenQuestionListeners() {
-    document.querySelectorAll('.deepen-btn').forEach(button => {
-        button.onclick = (e) => {
-            e.stopPropagation(); // Stoppa att kortet stängs/öppnas
-            
-            // Hämta data från data-attributen
-            const originalQuestion = {
-                title: button.dataset.title,
-                text: button.dataset.text,
-                difficulty: parseInt(button.dataset.difficulty, 10)
-            };
-
-            handleDeepenQuestion(originalQuestion);
-        };
-    });
-}
-
-
-window.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', () => {
     initQuestions();
     // Lägger till lyssnare för de statiska knapparna vid initiering
     attachFetchMoreListener(); 
